@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -11,7 +11,6 @@ import {
   Sparkles,
   Wand2,
   ArrowRight,
-  Settings,
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/card";
@@ -139,18 +138,10 @@ function HumanizerPage() {
         title="AI Humanizer & Rewriter"
         description="Refine robotic or AI-flagged passages into natural, authentic human-written prose powered by Gemini AI."
         actions={
-          <div className="flex items-center gap-2">
-            <Badge variant="outline" className="gap-1.5 px-2.5 py-1 text-xs">
-              <Sparkles className="h-3.5 w-3.5 text-primary" />
-              Model: {settings.model}
-            </Badge>
-            <Button variant="outline" size="sm" asChild>
-              <Link to="/settings">
-                <Settings className="mr-1.5 h-3.5 w-3.5" />
-                Gemini Settings
-              </Link>
-            </Button>
-          </div>
+          <Badge variant="outline" className="gap-1.5 px-2.5 py-1 text-xs">
+            <Sparkles className="h-3.5 w-3.5 text-primary" />
+            Powered by Gemini AI
+          </Badge>
         }
       />
 

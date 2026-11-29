@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -11,7 +11,6 @@ import {
   Loader2,
   Quote,
   Search,
-  Settings,
   Sparkles,
   AlertCircle,
 } from "lucide-react";
@@ -120,18 +119,10 @@ function ReferencesPage() {
         title="AI Reference Finder & Citation Studio"
         description="Find relevant scholarly papers, identify unsupported claims, and format citations with Gemini AI and CrossRef verification."
         actions={
-          <div className="flex items-center gap-2">
-            <Badge variant="outline" className="gap-1.5 px-2.5 py-1 text-xs">
-              <Sparkles className="h-3.5 w-3.5 text-primary" />
-              Model: {settings.model}
-            </Badge>
-            <Button variant="outline" size="sm" asChild>
-              <Link to="/settings">
-                <Settings className="mr-1.5 h-3.5 w-3.5" />
-                Gemini Settings
-              </Link>
-            </Button>
-          </div>
+          <Badge variant="outline" className="gap-1.5 px-2.5 py-1 text-xs">
+            <Sparkles className="h-3.5 w-3.5 text-primary" />
+            Powered by Gemini AI
+          </Badge>
         }
       />
 

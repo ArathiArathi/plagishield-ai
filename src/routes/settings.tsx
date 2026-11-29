@@ -49,7 +49,6 @@ import {
   type SubscriptionPlanId,
 } from "@/hooks/use-subscription";
 import { UpgradeModal } from "@/components/subscription/UpgradeModal";
-import { GeminiSettingsPanel } from "@/components/settings/GeminiSettingsPanel";
 import { secureUserCache, type CacheStats } from "@/lib/cache/secure-cache";
 
 export const Route = createFileRoute("/settings")({
@@ -220,25 +219,17 @@ function SettingsPage() {
       />
 
       <Tabs defaultValue="profile">
-        <TabsList className="grid w-full grid-cols-2 md:grid-cols-7 h-auto p-1 gap-1">
+        <TabsList className="grid w-full grid-cols-2 md:grid-cols-6 h-auto p-1 gap-1">
           <TabsTrigger value="profile">Profile</TabsTrigger>
           <TabsTrigger value="subscription" className="gap-1.5">
             <Sparkles className="h-3.5 w-3.5 text-primary" />
             Subscription
-          </TabsTrigger>
-          <TabsTrigger value="gemini" className="gap-1.5">
-            <Zap className="h-3.5 w-3.5 text-primary" />
-            Gemini AI
           </TabsTrigger>
           <TabsTrigger value="cache">Secure Cache</TabsTrigger>
           <TabsTrigger value="security">Security</TabsTrigger>
           <TabsTrigger value="notifications">Notifications</TabsTrigger>
           <TabsTrigger value="api">Integrations</TabsTrigger>
         </TabsList>
-
-        <TabsContent value="gemini" className="space-y-4 mt-4">
-          <GeminiSettingsPanel />
-        </TabsContent>
 
         {/* Subscription Tab */}
         <TabsContent value="subscription" className="mt-5 space-y-6">
