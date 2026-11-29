@@ -120,7 +120,13 @@ type Results = {
     issues?: Array<{ type?: string; severity?: string; text?: string; suggestion?: string }>;
     highlights?: Highlight[];
   };
-  citations?: { score?: number; total?: number; verified?: number; issues?: string[] };
+  citations?: {
+    score?: number | null;
+    status?: "complete" | "partial" | "unavailable" | "no_references";
+    total?: number;
+    verified?: number;
+    issues?: string[];
+  };
   composition?: CompositionSlice[];
   issues?: IssueItem[];
 };
@@ -174,7 +180,11 @@ function AnalysisPage() {
         similarity: Math.round(Number(analysis.similarity_score ?? 0)),
         ai: Math.round(Number(analysis.ai_score ?? 0)),
         grammar: Math.round(Number(analysis.grammar_score ?? 0)),
-        citation: Math.round(Number(analysis.citation_score ?? 0)),
+        citation:
+          results.citations?.status === "complete" ||
+          (!results.citations?.status && analysis.citation_score !== null && analysis.citation_score !== undefined)
+            ? Math.round(Number(analysis.citation_score ?? results.citations?.score ?? 0))
+            : null,
         results: results as ReportInput["results"],
       };
       const { downloadReport } = await import("@/lib/report-pdf");
@@ -681,9 +691,13 @@ function AnalysisPage() {
 
                 <TabsContent value="citation" className="mt-5 space-y-4">
                   <p className="text-sm text-muted-foreground">
-                    {results.citations?.verified ?? 0} of {results.citations?.total ?? 0} parsed
-                    reference title(s) matched records in connected scholarly indexes. A title match
-                    is not a full bibliographic audit.
+                    {results.citations?.status === "unavailable" ||
+                    results.citations?.status === "partial"
+                      ? "Scholarly index services were unavailable or only partially responsive. Citation verification is incomplete; this is not a failed reference score."
+                      : results.citations?.status === "no_references" ||
+                          (results.citations?.total ?? 0) === 0
+                        ? "No reference entries could be parsed from a dedicated bibliography section. Citation health was not assessed."
+                        : `${results.citations?.verified ?? 0} of ${results.citations?.total ?? 0} parsed reference title(s) matched records in connected scholarly indexes. A title match is not a full bibliographic audit.`}
                   </p>
                   {citationIssues.length === 0 ? (
                     <Empty label="No reference warnings were returned by the enabled checks." />
