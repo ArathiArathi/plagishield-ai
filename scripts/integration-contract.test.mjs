@@ -79,18 +79,18 @@ test("production auth redirects always use the canonical PlagiShield origin", as
   const forgot = await read("../src/routes/forgot-password.tsx");
   const verify = await read("../src/routes/verify-email.tsx");
 
-  assert.match(appUrl, /https:\\/\\/plagishieldai\\.vercel\\.app/);
+  assert.match(appUrl, /https:\/\/plagishieldai\.vercel\.app/);
   assert.match(start, /canonicalHostMiddleware/);
   assert.match(start, /status: 308/);
-  assert.match(start, /requestMiddleware: \\[canonicalHostMiddleware/);
+  assert.match(start, /requestMiddleware: \[canonicalHostMiddleware/);
   assert.doesNotMatch(root, /rel: "canonical"/);
-  assert.match(home, /rel: "canonical", href: APP_URLS\\.home/);
-  assert.match(login, /APP_URLS\\.authCallback/);
-  assert.match(register, /APP_URLS\\.authCallback/);
-  assert.match(register, /APP_URLS\\.home/);
-  assert.match(forgot, /APP_URLS\\.passwordReset/);
-  assert.match(verify, /APP_URLS\\.home/);
+  assert.match(home, /rel: "canonical", href: APP_URLS\.home/);
+  assert.match(login, /APP_URLS\.authCallback/);
+  assert.match(register, /APP_URLS\.authCallback/);
+  assert.match(register, /APP_URLS\.home/);
+  assert.match(forgot, /APP_URLS\.passwordReset/);
+  assert.match(verify, /APP_URLS\.home/);
   for (const source of [login, register, forgot, verify]) {
-    assert.doesNotMatch(source, /window\\.location\\.origin/);
+    assert.doesNotMatch(source, /window\.location\.origin/);
   }
 });
