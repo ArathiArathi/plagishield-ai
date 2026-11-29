@@ -646,7 +646,7 @@ function SettingsPage() {
               <div className="flex items-center gap-2">
                 <Cloud className="h-5 w-5 text-primary" />
                 <h3 className="text-base font-semibold text-foreground">
-                  Connected Apps & Integrations
+                  Integration availability
                 </h3>
               </div>
               <p className="text-xs text-muted-foreground mt-1 max-w-xl">
@@ -678,7 +678,7 @@ function SettingsPage() {
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {integrations.googleDrive.connected
-                      ? `Syncing from "${integrations.googleDrive.folder}" (${integrations.googleDrive.email})`
+                      ? `Saved locally only — Drive synchronization is not connected`
                       : "Directly import research documents and student papers from your Google Drive."}
                   </p>
                 </div>
@@ -759,7 +759,7 @@ function SettingsPage() {
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {integrations.microsoft365.connected
-                      ? `Connected to OneDrive (${integrations.microsoft365.email})`
+                      ? `Saved locally only — OneDrive synchronization is not connected`
                       : "Sync Word (.docx) documents and presentations directly from OneDrive."}
                   </p>
                 </div>
@@ -840,7 +840,7 @@ function SettingsPage() {
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {integrations.canvasLms.connected
-                      ? `Integrated with ${integrations.canvasLms.domain}`
+                      ? `Saved locally only — Canvas API integration is not connected`
                       : "Ingest student assignment submissions directly from Canvas courses."}
                   </p>
                 </div>
@@ -901,7 +901,7 @@ function SettingsPage() {
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {integrations.moodle.connected
-                      ? `Connected to ${integrations.moodle.siteUrl}`
+                      ? `Saved locally only — Moodle API integration is not connected`
                       : "Connect your institution's Moodle server to score student assignments."}
                   </p>
                 </div>
@@ -1084,7 +1084,7 @@ function SettingsPage() {
           <DialogHeader>
             <DialogTitle>Connect Canvas LMS</DialogTitle>
             <DialogDescription>
-              Connect your Canvas instance via institutional API token to review student
+              Configure the connection details locally. Server-side Canvas API integration is not implemented yet, so no student records will be fetched. Connect your Canvas instance via institutional API token to review student
               submissions.
             </DialogDescription>
           </DialogHeader>
