@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: verify-${{ github.ref }}
@@ -32,25 +32,11 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Install dependencies and regenerate the stale lockfile
-        run: npm install --no-audit --no-fund
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
 
-      - name: Apply non-breaking dependency security updates
-        run: npm audit fix --no-fund
-        continue-on-error: true # Development-only advisories are reported separately; production audit remains blocking.
-
-      - name: Commit regenerated npm lockfile
-        run: |
-          if ! git diff --quiet -- package-lock.json; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add package-lock.json
-            git commit -m "chore: synchronize npm lockfile"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-          fi
-
-      - name: Audit production dependencies
-        run: npm audit --omit=dev --audit-level=high
+      - name: Audit all dependencies
+        run: npm audit --audit-level=moderate
 
       - name: Run ESLint
         run: npm run lint
