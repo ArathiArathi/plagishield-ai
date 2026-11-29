@@ -17,6 +17,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
 import { useAuth } from "@/hooks/use-auth";
+import { APP_URLS } from "@/lib/app-url";
 
 export const Route = createFileRoute("/register")({
   head: () => ({
@@ -66,7 +67,7 @@ function RegisterPage() {
     setGoogleLoading(true);
     try {
       const res = await lovable.auth.signInWithOAuth("google", {
-        redirect_uri: `${window.location.origin}/auth/callback`,
+        redirect_uri: APP_URLS.authCallback,
       });
 
       if (res.error) {
@@ -130,7 +131,7 @@ function RegisterPage() {
         email: form.email.trim(),
         password: form.password,
         options: {
-          emailRedirectTo: `${window.location.origin}/`,
+          emailRedirectTo: APP_URLS.home,
           data: {
             first_name: form.firstName.trim(),
             last_name: form.lastName.trim(),
