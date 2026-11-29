@@ -458,9 +458,9 @@ function DocumentsPage() {
               documentId: doc.id,
               versionId: version.id,
             },
-          })) as { ok: boolean; error?: string };
+          })) as { ok: boolean; queued?: boolean; error?: string };
           if (!res.ok) toast.error(`Analysis failed: ${res.error}`);
-          else toast.success("Analysis complete");
+          else toast.success(res.queued ? "Analysis queued — it will continue in the background." : "Analysis is already running.");
         } else {
           const { error: insertError } = await supabase.from("analyses").insert({
             document_id: doc.id,
@@ -468,8 +468,9 @@ function DocumentsPage() {
             status: "pending",
           });
           if (insertError) throw insertError;
-          await drainQueue();
+          toast.success("Analysis queued — it will continue in the background.");
         }
+        void drainQueue({ notify: false });
 
         qc.invalidateQueries({ queryKey: ["analyses-latest"] });
         qc.invalidateQueries({ queryKey: ["workspace-data"] });

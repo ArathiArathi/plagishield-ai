@@ -43,3 +43,4 @@ training-exports/
 
 # Supabase local generated state and secrets
 supabase/.temp/
+supabase/.temp/**

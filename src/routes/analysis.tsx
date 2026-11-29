@@ -238,9 +238,10 @@ function AnalysisPage() {
           versionId: version.id,
           ignoreReferences,
         },
-      })) as { ok: boolean; error?: string; retryAfter?: number };
+      })) as { ok: boolean; queued?: boolean; error?: string; retryAfter?: number };
       if (!res.ok) throw new Error(res.error ?? "Analysis failed");
-      toast.success("Analysis complete");
+      toast.success(res.queued ? "Analysis queued — it will continue in the background." : "Analysis is already running.");
+      void drainQueue({ notify: false });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not run analysis");
     } finally {
@@ -416,7 +417,7 @@ function AnalysisPage() {
                   {status === "processing"
                     ? "Searching connected public indexes. Results depend on the records returned."
                     : status === "pending"
-                      ? "Waiting for the queue worker to begin execution."
+                      ? "The background worker will pick up this document automatically. You can leave this page."
                       : status === "failed"
                         ? (analysis?.error ?? "An unexpected error occurred during processing.")
                         : "Click 'Run Analysis' to process this document."}

@@ -26,6 +26,7 @@ import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
 import { Route as AuthGoogleCallbackRouteImport } from './routes/auth.google.callback'
+import { Route as ApiCronAnalysisWorkerRouteImport } from './routes/api/cron/analysis-worker'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -112,6 +113,11 @@ const AuthGoogleCallbackRoute = AuthGoogleCallbackRouteImport.update({
   path: '/auth/google/callback',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCronAnalysisWorkerRoute = ApiCronAnalysisWorkerRouteImport.update({
+  id: '/api/cron/analysis-worker',
+  path: '/api/cron/analysis-worker',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -131,6 +137,7 @@ export interface FileRoutesByFullPath {
   '/verify-email': typeof VerifyEmailRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/google/callback': typeof AuthGoogleCallbackRoute
+  '/api/cron/analysis-worker': typeof ApiCronAnalysisWorkerRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -150,6 +157,7 @@ export interface FileRoutesByTo {
   '/verify-email': typeof VerifyEmailRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/google/callback': typeof AuthGoogleCallbackRoute
+  '/api/cron/analysis-worker': typeof ApiCronAnalysisWorkerRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -170,6 +178,7 @@ export interface FileRoutesById {
   '/verify-email': typeof VerifyEmailRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/google/callback': typeof AuthGoogleCallbackRoute
+  '/api/cron/analysis-worker': typeof ApiCronAnalysisWorkerRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -191,6 +200,7 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/auth/callback'
     | '/auth/google/callback'
+    | '/api/cron/analysis-worker'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -210,6 +220,7 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/auth/callback'
     | '/auth/google/callback'
+    | '/api/cron/analysis-worker'
   id:
     | '__root__'
     | '/'
@@ -229,6 +240,7 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/auth/callback'
     | '/auth/google/callback'
+    | '/api/cron/analysis-worker'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -249,6 +261,7 @@ export interface RootRouteChildren {
   VerifyEmailRoute: typeof VerifyEmailRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
   AuthGoogleCallbackRoute: typeof AuthGoogleCallbackRoute
+  ApiCronAnalysisWorkerRoute: typeof ApiCronAnalysisWorkerRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -372,6 +385,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthGoogleCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/cron/analysis-worker': {
+      id: '/api/cron/analysis-worker'
+      path: '/api/cron/analysis-worker'
+      fullPath: '/api/cron/analysis-worker'
+      preLoaderRoute: typeof ApiCronAnalysisWorkerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -393,6 +413,7 @@ const rootRouteChildren: RootRouteChildren = {
   VerifyEmailRoute: VerifyEmailRoute,
   AuthCallbackRoute: AuthCallbackRoute,
   AuthGoogleCallbackRoute: AuthGoogleCallbackRoute,
+  ApiCronAnalysisWorkerRoute: ApiCronAnalysisWorkerRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
