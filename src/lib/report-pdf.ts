@@ -72,7 +72,12 @@ export type ReportResults = {
     issues?: Array<{ type?: string; severity?: string; text?: string; suggestion?: string }>;
     highlights?: PdfHighlight[];
   };
-  citations?: { total?: number; verified?: number; issues?: string[] };
+  citations?: {
+    status?: "complete" | "partial" | "unavailable" | "no_references";
+    total?: number;
+    verified?: number;
+    issues?: string[];
+  };
   composition?: PdfCompositionSlice[];
   issues?: PdfIssue[];
   ai_summary?: {
@@ -93,7 +98,7 @@ export type ReportInput = {
   similarity: number;
   ai?: number;
   grammar?: number;
-  citation?: number;
+  citation?: number | null;
   results: ReportResults;
 };
 
@@ -1160,13 +1165,23 @@ function citationSection(ctx: Ctx, input: ReportInput) {
   const total = Number(citations.total ?? 0);
   const verified = Number(citations.verified ?? 0);
   const issues = citations.issues ?? [];
+  const status = citations.status;
   sectionTitle(ctx, "Reference Lookup");
-  paragraph(
-    ctx,
-    total > 0
-      ? `${verified} of ${total} reference title(s) matched records in the connected scholarly indexes. A title match is not a full bibliographic audit.`
-      : "No reference entries could be parsed from the extracted document text.",
-  );
+  if (status === "unavailable" || status === "partial") {
+    paragraph(
+      ctx,
+      status === "unavailable"
+        ? "Scholarly index services were unavailable for this run. The references were not assessed, so no citation-health score is reported."
+        : "One or more scholarly index requests were unavailable. Citation verification is incomplete, so no citation-health score is reported.",
+    );
+  } else if (status === "no_references" || total === 0) {
+    paragraph(ctx, "No reference entries could be parsed from a clearly identified bibliography section. Citation health was not assessed.");
+  } else {
+    paragraph(
+      ctx,
+      `${verified} of ${total} reference title(s) matched records in Crossref/OpenAlex. A title match confirms a catalog record, not the accuracy of every bibliographic field or whether the source supports the claim.`,
+    );
+  }
   sectionTitle(ctx, "Reference Warnings");
   if (issues.length === 0)
     paragraph(ctx, "No reference warnings were returned by the enabled checks.");
@@ -1304,7 +1319,8 @@ function drawScoreCards(ctx: Ctx, input: ReportInput) {
   const sim = Math.min(100, Math.max(0, Number(input.similarity ?? 0)));
   const ai = Math.min(100, Math.max(0, Number(input.ai ?? 0)));
   const gram = Math.min(100, Math.max(0, Number(input.grammar ?? 0)));
-  const cit = Math.min(100, Math.max(0, Number(input.citation ?? 0)));
+  const citationAssessed = input.citation !== null && input.citation !== undefined;
+  const cit = citationAssessed ? Math.min(100, Math.max(0, Number(input.citation))) : 0;
 
   const cards: Array<{
     label: string;
@@ -1332,9 +1348,9 @@ function drawScoreCards(ctx: Ctx, input: ReportInput) {
     },
     {
       label: "Citation Health",
-      value: `${cit.toFixed(0)}%`,
+      value: citationAssessed ? `${cit.toFixed(0)}%` : "N/A",
       pct: cit,
-      color: cit >= 80 ? [124, 58, 237] : [217, 119, 6],
+      color: citationAssessed ? (cit >= 80 ? [124, 58, 237] : [217, 119, 6]) : MUTED,
     },
   ];
 
