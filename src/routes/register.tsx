@@ -131,7 +131,7 @@ function RegisterPage() {
         email: form.email.trim(),
         password: form.password,
         options: {
-          emailRedirectTo: APP_URLS.home,
+          emailRedirectTo: APP_URLS.authCallback,
           data: {
             first_name: form.firstName.trim(),
             last_name: form.lastName.trim(),
