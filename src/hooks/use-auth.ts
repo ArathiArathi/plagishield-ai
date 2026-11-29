@@ -1,18 +1,29 @@
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { secureUserCache } from "@/lib/cache/secure-cache";
 
-// Module-level shared reactive state
-let sharedSession: Session | null = null;
-let sharedUser: User | null = null;
-let sharedLoading = true;
+type AuthState = {
+  session: Session | null;
+  user: User | null;
+  loading: boolean;
+};
+
+const serverSnapshot: AuthState = { session: null, user: null, loading: true };
+let sharedState = serverSnapshot;
 let isInitialized = false;
 
 const listeners = new Set<() => void>();
 
 function notify() {
   listeners.forEach((listener) => listener());
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 function initAuth() {
@@ -22,21 +33,21 @@ function initAuth() {
   supabase.auth
     .getSession()
     .then(({ data }) => {
-      sharedSession = data.session;
-      sharedUser = data.session?.user ?? null;
-      sharedLoading = false;
+      sharedState = {
+        session: data.session,
+        user: data.session?.user ?? null,
+        loading: false,
+      };
       notify();
     })
     .catch((err) => {
       console.error("[useAuth] Failed getting initial session:", err);
-      sharedLoading = false;
+      sharedState = { ...sharedState, loading: false };
       notify();
     });
 
   supabase.auth.onAuthStateChange((event, session) => {
-    sharedSession = session;
-    sharedUser = session?.user ?? null;
-    sharedLoading = false;
+    sharedState = { session, user: session?.user ?? null, loading: false };
 
     if (event === "SIGNED_OUT") {
       secureUserCache.clearAll();
@@ -56,37 +67,7 @@ function initAuth() {
 
 export function useAuth() {
   initAuth();
-
-  const [state, setState] = useState(() => ({
-    session: sharedSession,
-    user: sharedUser,
-    loading: sharedLoading,
-  }));
-
-  useEffect(() => {
-    const update = () => {
-      setState({
-        session: sharedSession,
-        user: sharedUser,
-        loading: sharedLoading,
-      });
-    };
-
-    listeners.add(update);
-
-    // Sync immediately if module-level state progressed
-    if (
-      state.session !== sharedSession ||
-      state.user !== sharedUser ||
-      state.loading !== sharedLoading
-    ) {
-      update();
-    }
-
-    return () => {
-      listeners.delete(update);
-    };
-  }, [state.session, state.user, state.loading]);
+  const state = useSyncExternalStore(subscribe, () => sharedState, () => serverSnapshot);
 
   const signOut = async () => {
     secureUserCache.clearAll();
@@ -96,9 +77,7 @@ export function useAuth() {
       // ignore
     }
     const res = await supabase.auth.signOut();
-    sharedSession = null;
-    sharedUser = null;
-    sharedLoading = false;
+    sharedState = { session: null, user: null, loading: false };
     notify();
     return res;
   };

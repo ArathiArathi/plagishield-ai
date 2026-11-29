@@ -36,10 +36,23 @@ test("analysis queue claims pending jobs atomically and recovers abandoned work"
   const queue = source.slice(source.indexOf("async function processNextAnalysis"), source.indexOf("/** Called by the authenticated-secret cron endpoint"));
   assert.match(queue, /\.eq\("status", "pending"\)[\s\S]*?\.select\("id,attempt_count"\)/);
   assert.match(queue, /if \(!claimed\) return \{ started: false as const, reason: "claimed" as const \}/);
+  assert.match(queue, /\.eq\("status", "processing"\)[\s\S]*?if \(active\?\.length\)[\s\S]*?reason: "busy"/);
   assert.match(queue, /const result = await execute\(/);
   assert.match(source, /recoverStaleAnalyses/);
   assert.match(source, /HEARTBEAT_MS/);
   assert.match(source, /attempt_count/);
+});
+
+test("analysis queue dispatches immediately on enqueue and after a job finishes", async () => {
+  const migration = await read(
+    "../supabase/migrations/20261129200200_dispatch_analysis_worker_immediately.sql",
+  );
+  assert.match(migration, /AFTER INSERT OR UPDATE OF status ON public\.analyses/);
+  assert.match(migration, /NEW\.status = 'pending'/);
+  assert.match(migration, /OLD\.status = 'processing' AND NEW\.status IN \('completed', 'failed'\)/);
+  assert.match(migration, /vault\.decrypted_secrets/);
+  assert.match(migration, /net\.http_post/);
+  assert.match(migration, /REVOKE ALL ON FUNCTION/);
 });
 
 test("analysis requests enqueue work and a secured cron worker runs without a browser session", async () => {
@@ -47,7 +60,7 @@ test("analysis requests enqueue work and a secured cron worker runs without a br
   const route = await read("../src/routes/api/cron/analysis-worker.ts");
   const migration = await read("../supabase/migrations/20261129160000_add_analysis_queue_reliability.sql");
   const schedule = await read("../supabase/worker/setup-analysis-worker-cron.sql");
-  const enqueue = functions.slice(functions.indexOf("export const runAnalysis"), functions.indexOf("/** Browser fast path"));
+  const enqueue = functions.slice(functions.indexOf("export const runAnalysis"));
 
   assert.doesNotMatch(enqueue, /execute\(/);
   assert.match(enqueue, /status: "pending"/);
