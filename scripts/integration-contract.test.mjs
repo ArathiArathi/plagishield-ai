@@ -218,6 +218,8 @@ test("Gemini report summaries are built from owned server-side analysis records,
   assert.doesNotMatch(handler, /similarity: z\.number|matchedSources: z\.array|grammarIssues: z\.array/);
   assert.match(handler, /documents\.owner_id/);
   assert.match(handler, /supabaseAdmin/);
+  assert.match(handler, /confidence === "high"/);
+  assert.match(handler, /row\.citation_score != null \|\| results\.citations\?\.score != null/);
   assert.match(reports, /analysisId: reportInput\.analysisId/);
   assert.doesNotMatch(reports.slice(reports.indexOf("const downloadWithAiSummary"), reports.indexOf("const download =")), /similarity: reportInput\.similarity/);
 });
