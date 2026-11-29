@@ -40,6 +40,8 @@ import {
   type SubscriptionPlanId,
 } from "@/hooks/use-subscription";
 import { UpgradeModal } from "@/components/subscription/UpgradeModal";
+import { TwoFactorCard } from "@/components/settings/TwoFactorCard";
+import { NotificationPrefsCard } from "@/components/settings/NotificationPrefsCard";
 import { secureUserCache, type CacheStats } from "@/lib/cache/secure-cache";
 
 export const Route = createFileRoute("/settings")({
@@ -608,11 +610,7 @@ function SettingsPage() {
               }
             />
             <Separator />
-            <Row
-              title="Two-factor authentication"
-              desc="Enable TOTP MFA in Supabase Dashboard → Authentication → Multi-Factor Authentication, then wire supabase.auth.mfa.enroll()."
-              control={<Badge variant="outline">Not configured</Badge>}
-            />
+            <TwoFactorCard />
             <Separator />
             <Row
               title="Active session"
@@ -632,19 +630,7 @@ function SettingsPage() {
 
         {/* Notifications Tab */}
         <TabsContent value="notifications" className="mt-5">
-          <Card className="p-6 space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="text-sm font-semibold text-foreground">Email notifications</h3>
-              <Badge variant="outline">Not configured</Badge>
-            </div>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              Email delivery is not connected yet. To enable analysis-complete alerts, flagged
-              document alerts, and weekly digests, configure Custom SMTP (Resend/SendGrid/SES) in
-              Supabase Dashboard → Authentication → SMTP Settings, or set{" "}
-              <code className="rounded bg-muted px-1 py-0.5 text-[11px]">RESEND_API_KEY</code> on
-              the server (see <code className="rounded bg-muted px-1 py-0.5 text-[11px]">CONFIGURATION_GUIDE.md</code>).
-            </p>
-          </Card>
+          <NotificationPrefsCard />
         </TabsContent>
 
         {/* API & Integrations Tab */}

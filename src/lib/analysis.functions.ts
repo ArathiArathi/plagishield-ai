@@ -8,6 +8,7 @@ const InputSchema = z.object({
   analysisId: z.string().uuid(),
   documentId: z.string().uuid(),
   versionId: z.string().uuid(),
+  ignoreReferences: z.boolean().optional().default(true),
 });
 
 type Ctx = { supabase: any; userId: string };
@@ -21,7 +22,7 @@ const STAGE_PCT: Record<string, number> = {
 
 async function execute(
   context: Ctx,
-  data: { analysisId: string; documentId: string; versionId: string },
+  data: { analysisId: string; documentId: string; versionId: string; ignoreReferences?: boolean },
 ) {
   const { analyzeDocument } = await import("@/lib/analysis-engine.server");
   const { extractText } = await import("@/lib/text-extract.server");
@@ -134,6 +135,7 @@ async function execute(
       docType: doc.doc_type ?? "other",
       title: doc.paper_title ?? null,
       author: doc.author_name ?? null,
+      ignoreReferences: data.ignoreReferences ?? true,
       onStage: (stage) => setStage(stage),
     });
 

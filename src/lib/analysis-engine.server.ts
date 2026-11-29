@@ -1,5 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { matchDocumentAgainstSources } from "@/lib/similarity-matcher.server";
+import {
+  extractCitationHighlightRanges,
+  matchDocumentAgainstSources,
+} from "@/lib/similarity-matcher.server";
 import { extractText } from "@/lib/text-extract.server";
 
 /**
@@ -125,6 +128,7 @@ export type AnalysisResults = {
       year?: number;
     }>;
     issues: string[];
+    highlights?: Highlight[];
   };
   composition: CompositionSlice[];
   issues: IssueItem[];
@@ -155,7 +159,7 @@ export function splitSentences(text: string): Sentence[] {
   return out;
 }
 
-async function getJson(url: string, timeoutMs = 9000): Promise<any | null> {
+async function getJson(url: string, timeoutMs = 4000): Promise<any | null> {
   try {
     const res = await fetch(url, {
       headers: { "User-Agent": UA, Accept: "application/json" },
@@ -685,13 +689,12 @@ async function scopusCandidates(phrase: string): Promise<Candidate[]> {
 async function detectPlagiarism(
   text: string,
   sentences: Sentence[],
-  meta?: { title?: string | null; docType?: string | null },
+  meta?: { title?: string | null; docType?: string | null; ignoreReferences?: boolean },
 ) {
   const usable = sentences.filter((s) => s.words.length >= 8 && s.words.length <= 80);
-  // Sample across the full document rather than relying only on the opening
-  // paragraphs. This improves retrieval diversity without claiming exhaustive
-  // crawling of the web or licensed academic databases.
-  const target = Math.min(24, usable.length);
+  // Sample up to 10 evenly spaced sentences across the full document to keep
+  // network fan-out fast and well under serverless 504 timeouts.
+  const target = Math.min(10, usable.length);
   const step = usable.length > target ? usable.length / target : 1;
   const candidates: Sentence[] = [];
   for (let i = 0; candidates.length < target && Math.floor(i * step) < usable.length; i++) {
@@ -798,26 +801,29 @@ async function detectPlagiarism(
   ];
   queried += docPool.length;
 
-  await mapLimit(candidates, 4, async (sentence) => {
-    const [wiki, alex, cross, europePmc, arxiv, dblp, doaj] = await Promise.all([
-      wikipediaCandidates(sentence.text, cache),
-      openAlexCandidates(sentence.text),
-      crossrefCandidates(sentence.text),
-      europePmcCandidates(sentence.text),
-      arxivCandidates(sentence.text),
-      dblpCandidates(sentence.text),
-      doajCandidates(sentence.text),
-    ]);
-    docPool.push(...wiki, ...alex, ...cross, ...europePmc, ...arxiv, ...dblp, ...doaj);
-    queried +=
-      wiki.length +
-      alex.length +
-      cross.length +
-      europePmc.length +
-      arxiv.length +
-      dblp.length +
-      doaj.length;
-  });
+  await Promise.race([
+    mapLimit(candidates, 6, async (sentence) => {
+      const [wiki, alex, cross, europePmc, arxiv, dblp, doaj] = await Promise.all([
+        wikipediaCandidates(sentence.text, cache),
+        openAlexCandidates(sentence.text),
+        crossrefCandidates(sentence.text),
+        europePmcCandidates(sentence.text),
+        arxivCandidates(sentence.text),
+        dblpCandidates(sentence.text),
+        doajCandidates(sentence.text),
+      ]);
+      docPool.push(...wiki, ...alex, ...cross, ...europePmc, ...arxiv, ...dblp, ...doaj);
+      queried +=
+        wiki.length +
+        alex.length +
+        cross.length +
+        europePmc.length +
+        arxiv.length +
+        dblp.length +
+        doaj.length;
+    }),
+    new Promise<void>((resolve) => setTimeout(resolve, 6500)),
+  ]);
 
   const poolMap = new Map<string, Candidate>();
   for (const candidate of docPool) {
@@ -828,7 +834,9 @@ async function detectPlagiarism(
     if (!previous || candidate.text.length > previous.text.length) poolMap.set(key, candidate);
   }
   const uniquePool = [...poolMap.values()];
-  const compared = matchDocumentAgainstSources(text, uniquePool);
+  const compared = matchDocumentAgainstSources(text, uniquePool, {
+    excludeReferences: meta?.ignoreReferences ?? true,
+  });
 
   return {
     ...compared,
@@ -1673,6 +1681,7 @@ export async function analyzeDocument(
     docType: string;
     title?: string | null;
     author?: string | null;
+    ignoreReferences?: boolean;
     onStage?: (stage: AnalysisStage) => void | Promise<void>;
   },
 ): Promise<AnalysisResults> {
@@ -1692,7 +1701,11 @@ export async function analyzeDocument(
 
   await stage("retrieving");
   const [plag, grammar, citations, judgement, sentenceModel] = await Promise.all([
-    detectPlagiarism(text, sentences, { title: meta.title, docType: meta.docType }),
+    detectPlagiarism(text, sentences, {
+      title: meta.title,
+      docType: meta.docType,
+      ignoreReferences: meta.ignoreReferences ?? true,
+    }),
     checkGrammar(text, meta.author, meta.title),
     verifyCitations(text),
     llmJudgement(text, meta.docType),
@@ -1772,6 +1785,16 @@ export async function analyzeDocument(
     issues.push({ category: "Citation", severity: "medium", title: "Citation issue", detail: c });
   }
 
+  const citationHl: Highlight[] = extractCitationHighlightRanges(text).map((r) => ({
+    start: r.start,
+    end: r.end,
+    text: r.text,
+    category: "citation" as const,
+    score: 100,
+    note: "Inline citation or bibliography entry",
+    provider: "Citation Parser",
+  }));
+
   let ai_summary: { executiveSummary: string; keyRecommendations: string[] } | undefined;
   try {
     const { generateReportSummary, hasServerGeminiKey } = await import("@/lib/gemini.server");
@@ -1841,7 +1864,10 @@ export async function analyzeDocument(
       highlights: aiHl,
     },
     grammar,
-    citations,
+    citations: {
+      ...citations,
+      highlights: citationHl,
+    },
     composition,
     issues,
     ...(ai_summary ? { ai_summary } : {}),

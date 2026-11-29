@@ -77,6 +77,7 @@ export type ReportResults = {
     total?: number;
     verified?: number;
     issues?: string[];
+    highlights?: PdfHighlight[];
   };
   composition?: PdfCompositionSlice[];
   issues?: PdfIssue[];
@@ -689,6 +690,7 @@ function highlightedBody(
     .concat(input.results.plagiarism?.highlights ?? [])
     .concat(input.results.ai_detection?.highlights ?? [])
     .concat(input.results.grammar?.highlights ?? [])
+    .concat(input.results.citations?.highlights ?? [])
     .filter((h) => categories.includes(String(h.category)));
 
   sectionTitle(ctx, "Submission Text — Annotated Document");
@@ -1689,6 +1691,7 @@ export function buildReport(kind: ReportKind, input: ReportInput): jsPDF {
 
   if (kind === "citation") {
     citationSection(ctx, input);
+    highlightedBody(ctx, input, ["citation"], sourceMap, locations);
     issuesSection(ctx, input, ["citation"]);
   }
 
@@ -1698,7 +1701,7 @@ export function buildReport(kind: ReportKind, input: ReportInput): jsPDF {
     aiSection(ctx, input);
     grammarSection(ctx, input);
     citationSection(ctx, input);
-    highlightedBody(ctx, input, ["plagiarism", "ai", "grammar"], sourceMap, locations);
+    highlightedBody(ctx, input, ["plagiarism", "ai", "grammar", "citation"], sourceMap, locations);
     matchedSourcesIndexSection(ctx, input, sourceMap, locations);
     limitationsSection(ctx, input);
     issuesSection(ctx, input);

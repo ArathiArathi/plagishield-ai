@@ -131,25 +131,25 @@ test("external integrations cannot be marked connected by storing profile detail
   assert.doesNotMatch(settings, /Authorize & Connect|Connect OneDrive|Save Connector/);
 });
 
-test("email notifications are not presented as enabled before a delivery provider exists", async () => {
+test("email notification preferences persist via user_notification_preferences", async () => {
   const settings = await read("../src/routes/settings.tsx");
-  const notifications = settings.slice(
-    settings.indexOf('<TabsContent value="notifications"'),
-    settings.indexOf('</TabsContent>', settings.indexOf('<TabsContent value="notifications"')),
-  );
-  assert.match(notifications, /Email delivery is not connected yet/);
-  assert.match(notifications, /Not configured/);
-  assert.doesNotMatch(notifications, /<Switch/);
+  const card = await read("../src/components/settings/NotificationPrefsCard.tsx");
+  assert.match(settings, /<NotificationPrefsCard/);
+  assert.match(card, /user_notification_preferences/);
+  assert.match(card, /SMTP Active/);
 });
 
-test("security settings do not claim Google OAuth or two-factor authentication is enabled by a UI toggle", async () => {
+test("security settings wire real Supabase TOTP MFA and session inspection", async () => {
   const settings = await read("../src/routes/settings.tsx");
+  const twoFactor = await read("../src/components/settings/TwoFactorCard.tsx");
   const security = settings.slice(
     settings.indexOf('<TabsContent value="security"'),
     settings.indexOf('</TabsContent>', settings.indexOf('<TabsContent value="security"')),
   );
   assert.match(security, /Verify setup/);
-  assert.match(security, /Not configured/);
+  assert.match(security, /<TwoFactorCard/);
+  assert.match(twoFactor, /supabase\.auth\.mfa\.enroll/);
+  assert.match(twoFactor, /supabase\.auth\.mfa\.challengeAndVerify/);
   assert.match(settings, /supabase\.auth\.getSession\(\)/);
 });
 

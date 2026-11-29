@@ -140,6 +140,7 @@ function AnalysisPage() {
   const { drain: drainQueue } = useAnalysisQueue({ autoStart: true });
   const [tab, setTab] = useState("highlights");
   const [rerunning, setRerunning] = useState(false);
+  const [ignoreReferences, setIgnoreReferences] = useState(true);
 
   const documents = useMemo(() => data?.documents ?? [], [data?.documents]);
   const selectedDoc = useMemo(
@@ -235,6 +236,7 @@ function AnalysisPage() {
           analysisId: targetAnalysisId,
           documentId: selectedDoc.id,
           versionId: version.id,
+          ignoreReferences,
         },
       })) as { ok: boolean; error?: string; retryAfter?: number };
       if (!res.ok) throw new Error(res.error ?? "Analysis failed");
@@ -326,6 +328,15 @@ function AnalysisPage() {
                 ))}
               </SelectContent>
             </Select>
+            <label className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-foreground cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={ignoreReferences}
+                onChange={(e) => setIgnoreReferences(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-border accent-primary"
+              />
+              Ignore references &amp; bibliography
+            </label>
             <Button size="sm" onClick={handleRerun} disabled={isProcessing}>
               {isProcessing ? (
                 <>
