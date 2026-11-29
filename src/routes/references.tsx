@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
@@ -44,7 +44,7 @@ export const Route = createFileRoute("/references")({
       },
     ],
   }),
-  validateSearch: (search: Record<string, unknown>) => ({
+  validateSearch: (search: Record<string, unknown>): { doc?: string } => ({
     doc: typeof search.doc === "string" ? search.doc : undefined,
   }),
   component: ReferencesPage,
@@ -52,7 +52,9 @@ export const Route = createFileRoute("/references")({
 
 function ReferencesPage() {
   const search = Route.useSearch();
-  const { documents } = useWorkspaceData();
+  const { data } = useWorkspaceData();
+  const documents = useMemo(() => data?.documents ?? [], [data?.documents]);
+  const analyses = useMemo(() => data?.analyses ?? [], [data?.analyses]);
   const { settings, geminiRequestOpts } = useGeminiSettings();
   const runFindRefs = useServerFn(findReferencesFn);
 
@@ -65,15 +67,13 @@ function ReferencesPage() {
 
   useEffect(() => {
     if (!selectedDocId) return;
-    const doc = documents.find((d) => d.id === selectedDocId);
-    const extracted =
-      (doc?.latestAnalysis?.results as { document_text?: string; text_excerpt?: string } | null)
-        ?.document_text ??
-      (doc?.latestAnalysis?.results as { text_excerpt?: string } | null)?.text_excerpt;
+    const analysis = analyses.find((a) => a.document_id === selectedDocId);
+    const results = analysis?.results as { document_text?: string; text_excerpt?: string } | null;
+    const extracted = results?.document_text ?? results?.text_excerpt;
     if (extracted) {
       setQueryText(extracted.slice(0, 6500));
     }
-  }, [selectedDocId, documents]);
+  }, [selectedDocId, analyses]);
 
   const handleFindReferences = async () => {
     if (!settings.enabled) {

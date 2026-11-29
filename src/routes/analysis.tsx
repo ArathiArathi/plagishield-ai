@@ -732,7 +732,7 @@ function AnalysisPage() {
                   <ImprovementPanel
                     documentId={selectedDoc.id}
                     documentName={selectedDoc.name}
-                    similarityScore={Number(analysis.similarity_score ?? 0)}
+                    similarityScore={Number(analysis?.similarity_score ?? 0)}
                     documentText={excerpt}
                     matches={matches}
                   />
