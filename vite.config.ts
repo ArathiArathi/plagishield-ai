@@ -53,7 +53,6 @@ function vite7RolldownCompat(): Plugin {
               return "vendor-pdf";
             }
             if (id.includes("@supabase")) return "vendor-supabase";
-            if (id.includes("@radix-ui")) return "vendor-radix";
             return undefined;
           },
         };
