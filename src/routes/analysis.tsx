@@ -513,7 +513,7 @@ function AnalysisPage() {
 
             <Card className="p-5 min-w-0 overflow-hidden">
               <Tabs value={tab} onValueChange={setTab} className="min-w-0">
-                <TabsList className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 h-auto w-full gap-2 bg-transparent p-0">
+                <TabsList className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 h-auto w-full gap-1.5 bg-transparent p-0">
                   <TabsTrigger
                     value="highlights"
                     className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
@@ -572,7 +572,7 @@ function AnalysisPage() {
                   </TabsTrigger>
                   <TabsTrigger
                     value="improve"
-                    className="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
+                    className="col-span-1 flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
                   >
                     <Wand2 className="h-3.5 w-3.5 shrink-0" />
                     Improve Paper
