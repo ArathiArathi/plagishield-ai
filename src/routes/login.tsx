@@ -17,6 +17,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
 import { useAuth } from "@/hooks/use-auth";
+import { APP_URLS } from "@/lib/app-url";
 
 export const Route = createFileRoute("/login")({
   head: () => ({
@@ -48,7 +49,7 @@ function LoginPage() {
     setGoogleLoading(true);
     try {
       const res = await lovable.auth.signInWithOAuth("google", {
-        redirect_uri: `${window.location.origin}/auth/callback`,
+        redirect_uri: APP_URLS.authCallback,
       });
 
       if (res.error) {
