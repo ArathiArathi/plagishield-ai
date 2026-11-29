@@ -87,6 +87,8 @@ export function useWorkspaceData() {
   return useQuery({
     queryKey: ["workspace-data", user?.id],
     enabled: !!user,
+    staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
     refetchInterval: (query) => {
       const analyses = (query.state.data as any)?.analyses ?? [];
       const documents = (query.state.data as any)?.documents ?? [];
