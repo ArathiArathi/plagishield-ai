@@ -208,3 +208,88 @@ test("re-analysis surfaces Supabase lookup and queue insertion errors", async ()
   assert.match(reanalyze, /catch \(error: unknown\)/);
   assert.doesNotMatch(reanalyze, /storagePath:/);
 });
+
+
+test("Gemini report summaries are built from owned server-side analysis records, not client scores", async () => {
+  const functions = await read("../src/lib/gemini.functions.ts");
+  const reports = await read("../src/routes/reports.tsx");
+  const handler = functions.slice(
+    functions.indexOf("export const generateReportSummaryFn"),
+    functions.indexOf("const ImprovePaperSchema"),
+  );
+  assert.match(handler, /analysisId: z\.string\(\)\.uuid\(\)/);
+  assert.doesNotMatch(handler, /similarity: z\.number|matchedSources: z\.array|grammarIssues: z\.array/);
+  assert.match(handler, /documents\.owner_id/);
+  assert.match(handler, /supabaseAdmin/);
+  assert.match(reports, /analysisId: reportInput\.analysisId/);
+  assert.doesNotMatch(reports.slice(reports.indexOf("const downloadWithAiSummary"), reports.indexOf("const download =")), /similarity: reportInput\.similarity/);
+});
+
+test("feedback is owner-scoped, opt-in by default, and requires administrator approval for export", async () => {
+  const functions = await read("../src/lib/gemini.functions.ts");
+  const migration = await read("../supabase/migrations/20261129131000_create_analysis_feedback.sql");
+  const exporter = await read("../scripts/export-consented-analysis-feedback.mjs");
+  const handler = functions.slice(
+    functions.indexOf("export const saveAnalysisFeedbackFn"),
+    functions.indexOf("const ImprovePaperSchema"),
+  );
+  assert.match(handler, /allowTraining: z\.boolean\(\)\.default\(false\)/);
+  assert.match(handler, /documents\.owner_id/);
+  assert.match(handler, /review_status: "pending"/);
+  assert.match(migration, /enable row level security/);
+  assert.match(migration, /review_status text not null default 'pending'/);
+  assert.match(migration, /prevent_client_feedback_approval/);
+  assert.match(migration, /review_status = 'pending'/);
+  assert.match(exporter, /AI_TRAINING_EXPORT_REVIEWED !== "true"/);
+  assert.match(exporter, /\.eq\("allow_training", true\)/);
+  assert.match(exporter, /\.eq\("review_status", "approved"\)/);
+  assert.match(exporter, /\.neq\("outcome", "uncertain"\)/);
+  assert.match(exporter, /train\.length >= 100 && validation\.length >= 20/);
+  assert.match(exporter, /train\.jsonl/);
+  assert.match(exporter, /validation\.jsonl/);
+  assert.doesNotMatch(exporter, /aiplatform|tuningJobs\.create|deployModel/);
+});
+
+test("auth screens do not expose unverified demo credentials or hard-coded Supabase project ids", async () => {
+  const login = await read("../src/routes/login.tsx");
+  const register = await read("../src/routes/register.tsx");
+  const callback = await read("../src/routes/auth.callback.tsx");
+  const forgot = await read("../src/routes/forgot-password.tsx");
+  const verify = await read("../src/routes/verify-email.tsx");
+  const lovable = await read("../src/integrations/lovable/index.ts");
+  for (const source of [login, register]) {
+    assert.doesNotMatch(source, /demo@plagishield\.ai|DemoPassword123|handleDemoLogin|efqiekytujylkcnlxnod/);
+    assert.match(source, /APP_URLS\.authCallback/);
+    assert.match(source, /https:\/\/plagishieldai\.vercel\.app/);
+  }
+  assert.match(callback, /exchangeCodeForSession\(code\)/);
+  assert.match(callback, /setSession\(/);
+  assert.match(forgot, /try \{[\s\S]*resetPasswordForEmail[\s\S]*finally/);
+  assert.match(verify, /emailRedirectTo: APP_URLS\.authCallback/);
+  assert.doesNotMatch(lovable, /efqiekytujylkcnlxnod|auth\/v1\/settings/);
+});
+
+test("humanizer does not fabricate a human-authorship score or promise detector evasion", async () => {
+  const server = await read("../src/lib/gemini.server.ts");
+  const route = await read("../src/routes/humanizer.tsx");
+  assert.doesNotMatch(server, /estimatedHumanScore/);
+  assert.doesNotMatch(route, /Human Flow|estimatedHumanScore/);
+  assert.match(server, /Do not attempt to evade AI-writing detectors/);
+});
+
+test("Gemini-generated summaries are not used as literal plagiarism source documents", async () => {
+  const engine = await read("../src/lib/analysis-engine.server.ts");
+  assert.doesNotMatch(engine, /geminiSearchCandidates|docGeminiWeb/);
+  assert.match(engine, /truncated: textTruncated/);
+  assert.match(engine, /experimental writing-pattern review/i);
+});
+
+test("citation lookup preserves the difference between not found and index unavailable", async () => {
+  const engine = await read("../src/lib/analysis-engine.server.ts");
+  const pdf = await read("../src/lib/report-pdf.ts");
+  assert.match(engine, /verification_status: "verified" \| "not_found" \| "unavailable"/);
+  assert.match(engine, /status: "complete" \| "partial" \| "unavailable" \| "no_references"/);
+  assert.match(engine, /score: null/);
+  assert.match(pdf, /Citation verification is incomplete/);
+  assert.match(pdf, /value: citationAssessed \? `\$\{cit\.toFixed\(0\)\}%` : "N\/A"/);
+});
