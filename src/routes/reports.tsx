@@ -111,7 +111,7 @@ function ReportsPage() {
   const { doc } = Route.useSearch();
   const navigate = Route.useNavigate();
   const { data, isLoading } = useWorkspaceData();
-  const { settings, geminiRequestOpts } = useGeminiSettings();
+  const { settings, geminiRequestOpts, isLoading: geminiStatusLoading } = useGeminiSettings();
   const generateAiSummary = useServerFn(generateReportSummaryFn);
   const [aiDownloading, setAiDownloading] = useState(false);
 
@@ -257,7 +257,7 @@ function ReportsPage() {
 
   const downloadWithAiSummary = async () => {
     if (!settings.enabled) {
-      toast.error("Gemini AI is disabled in Settings > Gemini AI.");
+      toast.error("Gemini AI is not configured on this deployment. Ask the administrator to set GEMINI_API_KEY.");
       return;
     }
     setAiDownloading(true);
@@ -335,7 +335,7 @@ function ReportsPage() {
                 ))}
               </SelectContent>
             </Select>
-            <Button variant="outline" size="sm" onClick={downloadWithAiSummary} disabled={aiDownloading}>
+            <Button variant="outline" size="sm" onClick={downloadWithAiSummary} disabled={aiDownloading || geminiStatusLoading || !settings.enabled}>
               {aiDownloading ? (
                 <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
               ) : (
@@ -350,6 +350,17 @@ function ReportsPage() {
           </>
         }
       />
+
+
+      {!geminiStatusLoading && !settings.enabled && (
+        <Card className="border-warning/30 bg-warning/5 p-3">
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Gemini AI is not configured on this deployment. An administrator must set the server-side
+            <code className="mx-1 rounded bg-muted px-1 py-0.5">GEMINI_API_KEY</code>
+            environment variable before this tool can run.
+          </p>
+        </Card>
+      )}
 
       <Card className="border-warning/30 bg-warning/5 p-4">
         <div className="flex items-start gap-3">
