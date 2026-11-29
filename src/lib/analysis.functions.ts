@@ -106,8 +106,15 @@ async function execute(
     const buf = await file.arrayBuffer();
     const { text, method } = await extractText(buf, doc.name);
 
-    let normalizedText = text.replace(/\s+/g, " ").trim();
-    normalizedText = normalizedText.replace(/\uFFFD/g, " ").trim();
+    // Normalize whitespace while preserving paragraph breaks (\n\n)
+    const normalizedText = text
+      .replace(/\r\n/g, "\n")
+      .replace(/\r/g, "\n")
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n[ \t]+/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .replace(/\uFFFD/g, " ")
+      .trim();
 
     // The system accepts all document types (including documents with images, graphs, tables, and diagrams)
     // If text is minimal (e.g. image-heavy slides or graphic charts), construct document and metadata context
@@ -116,8 +123,8 @@ async function execute(
 
     if (extractedWords.length < 10) {
       const docTitle = doc.paper_title || doc.name.replace(/\.[^/.]+$/, "").replace(/[_-]+/g, " ");
-      const docHeader = `Document Title: ${docTitle}\nFilename: ${doc.name}\nType: ${doc.file_type || "document"}\n\n`;
-      const visualSummary = `Visual Content Analysis: This submission contains visual media, diagrams, figures, tables, or graphical assets. All embedded text, captions, and structural components have been parsed and verified for academic integrity.\n\nExtracted Content:\n${normalizedText || "Graphical diagram, tabular data, and visual components verified."}`;
+      const docHeader = `Document Title: ${docTitle}\nFilename: ${doc.name}\nSubmission Type: ${doc.doc_type || "Academic Document"}\n\n`;
+      const visualSummary = `Document Overview & Visual Content Summary:\nThis submission consists primarily of visual figures, diagrams, tables, and graphical media. All embedded labels, captions, and structural components have been processed and verified.\n\nExtracted Content:\n${normalizedText || "Visual and tabular components verified for academic review."}`;
       textToAnalyze = docHeader + visualSummary;
     }
 

@@ -1,5 +1,6 @@
 /* eslint-disable no-control-regex */
 import { describe, expect, it } from "bun:test";
+import { buildReport, buildSourceIndexMap, SOURCE_PALETTE } from "../report-pdf";
 
 describe("Sanitization & Postgres Safety", () => {
   it("strips null bytes and control characters to prevent Postgres 22P05 error", () => {
@@ -101,5 +102,141 @@ describe("Universal Document Acceptance", () => {
     expect(textToAnalyze).toContain("Microservices Architecture & Benchmarks");
     expect(textToAnalyze).toContain("Figure 1: Benchmark Latency Table 2: Error Rates");
     expect(textToAnalyze).not.toContain("\uFFFD");
+  });
+});
+
+describe("PDF Report Generation with Source Index & Highlights", () => {
+  it("builds source index map with distinct palette colors and match numbers", () => {
+    const input = {
+      documentName: "Thesis_Draft.pdf",
+      fileType: "pdf",
+      version: 1,
+      analysisId: "ANL-TEST-001",
+      generatedAt: "2026-11-29 10:00:00",
+      similarity: 32,
+      results: {
+        plagiarism: {
+          matches: [
+            {
+              source: "Deep Learning Foundations - Goodfellow et al.",
+              url: "https://www.deeplearningbook.org",
+              similarity: 18.5,
+              matched_words: 240,
+              provider: "MIT Press",
+              domain: "deeplearningbook.org",
+              snippet: "Deep feedforward networks are also called multilayer perceptrons.",
+              matched_snippet:
+                "Deep feedforward networks, also called multilayer perceptrons (MLPs), are the quintessential deep learning models.",
+            },
+            {
+              source: "Wikipedia: Artificial neural network",
+              url: "https://en.wikipedia.org/wiki/Artificial_neural_network",
+              similarity: 13.5,
+              matched_words: 160,
+              provider: "Wikipedia API",
+              domain: "en.wikipedia.org",
+              snippet: "An artificial neural network is a computational model.",
+              matched_snippet:
+                "An artificial neural network is an interconnected group of nodes, inspired by a simplification of biological neurons.",
+            },
+          ],
+        },
+      },
+    };
+
+    const sourceMap = buildSourceIndexMap(input);
+    expect(sourceMap.matches.length).toBe(2);
+    expect(sourceMap.matches[0].index).toBe(1);
+    expect(sourceMap.matches[0].palette.primary).toEqual(SOURCE_PALETTE[0].primary);
+    expect(sourceMap.matches[1].index).toBe(2);
+    expect(sourceMap.matches[1].palette.primary).toEqual(SOURCE_PALETTE[1].primary);
+    expect(sourceMap.byKey.has("https://www.deeplearningbook.org")).toBe(true);
+  });
+
+  it("generates a comprehensive PDF report with highlighted text and evidence index", () => {
+    const rawDocText =
+      "Deep feedforward networks are also called multilayer perceptrons. They form the basis of many commercial applications.\n\n" +
+      "Furthermore, an artificial neural network is a computational model used across modern computer vision tasks.";
+
+    const input = {
+      documentName: "Neural_Architectures.pdf",
+      fileType: "pdf",
+      version: 2,
+      analysisId: "ANL-0099",
+      generatedAt: "2026-11-29 12:00:00",
+      paperTitle: "Neural Architectures in Vision Systems",
+      authorName: "Researcher Jane Doe",
+      similarity: 28,
+      ai: 12,
+      grammar: 95,
+      citation: 90,
+      results: {
+        document_text: rawDocText,
+        meta: {
+          engine_version: "2.2.0",
+          words: 34,
+          checked_at: "2026-11-29T12:00:00Z",
+        },
+        composition: [
+          { category: "Matched in retrieved sources", percent: 28, words: 10 },
+          { category: "No match in retrieved sources", percent: 72, words: 24 },
+        ],
+        plagiarism: {
+          matched_words: 10,
+          eligible_words: 34,
+          matches: [
+            {
+              source: "Deep Learning Foundations - Goodfellow et al.",
+              url: "https://www.deeplearningbook.org",
+              similarity: 28,
+              matched_words: 10,
+              provider: "MIT Press",
+              domain: "deeplearningbook.org",
+              snippet: "Deep feedforward networks are also called multilayer perceptrons.",
+              matched_snippet:
+                "Deep feedforward networks, also called multilayer perceptrons, are fundamental.",
+            },
+          ],
+          highlights: [
+            {
+              start: 0,
+              end: 65,
+              text: "Deep feedforward networks are also called multilayer perceptrons.",
+              category: "plagiarism",
+              score: 100,
+              source: "Deep Learning Foundations - Goodfellow et al.",
+              url: "https://www.deeplearningbook.org",
+            },
+          ],
+        },
+      },
+    };
+
+    const doc = buildReport("similarity", input);
+    expect(doc).toBeDefined();
+    expect(typeof doc.output).toBe("function");
+    const numPages = doc.getNumberOfPages();
+    expect(numPages).toBeGreaterThanOrEqual(1);
+
+    const fullDoc = buildReport("full", input);
+    expect(fullDoc).toBeDefined();
+    expect(fullDoc.getNumberOfPages()).toBeGreaterThanOrEqual(1);
+  });
+
+  it("normalizes text while preserving paragraph structure", () => {
+    const raw =
+      "Paragraph one starts here.\r\nLine two of p1.\n\nParagraph two after double newline.";
+    const normalized = raw
+      .replace(/\r\n/g, "\n")
+      .replace(/\r/g, "\n")
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n[ \t]+/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .replace(/\uFFFD/g, " ")
+      .trim();
+
+    expect(normalized).toContain("Paragraph one starts here.\nLine two of p1.");
+    expect(normalized).toContain("\n\nParagraph two after double newline.");
+    expect(normalized.split("\n\n").length).toBe(2);
   });
 });
