@@ -65,7 +65,6 @@ create policy "Users can update feedback for their own analyses"
   for update to authenticated
   using (
     user_id = auth.uid()
-    and review_status = 'pending'
     and exists (
       select 1
       from public.analyses a
@@ -104,7 +103,7 @@ create or replace function public.prevent_client_feedback_approval()
 returns trigger
 language plpgsql
 set search_path = public
-as $
+as $function$
 begin
   if auth.role() = 'authenticated'
      and new.review_status is distinct from old.review_status then
@@ -112,7 +111,7 @@ begin
   end if;
   return new;
 end;
-$;
+$function$;
 
 create trigger analysis_feedback_review_guard
   before update on public.analysis_feedback
