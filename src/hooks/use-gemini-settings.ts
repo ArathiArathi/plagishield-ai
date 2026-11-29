@@ -38,9 +38,10 @@ function loadSettings(): GeminiSettings {
 }
 
 export function useGeminiSettings() {
-  const [settings, setSettings] = useState<GeminiSettings>(loadSettings);
+  const [settings, setSettings] = useState<GeminiSettings>(DEFAULT_SETTINGS);
 
   useEffect(() => {
+    setSettings(loadSettings());
     const onStorage = (e: StorageEvent) => {
       if (e.key === STORAGE_KEY) {
         setSettings(loadSettings());
