@@ -555,7 +555,7 @@ function SettingsPage() {
             <Separator />
             <Row
               title="Two-factor authentication"
-              desc="Add an extra layer of protection to your credentials."
+              desc="Enable TOTP MFA in Supabase Dashboard → Authentication → Multi-Factor Authentication, then wire supabase.auth.mfa.enroll()."
               control={<Badge variant="outline">Not configured</Badge>}
             />
             <Separator />
@@ -583,9 +583,11 @@ function SettingsPage() {
               <Badge variant="outline">Not configured</Badge>
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Email delivery is not connected yet. Analysis-complete alerts, flagged-document alerts,
-              and weekly digests are therefore unavailable. No notification preferences are saved
-              until a delivery provider is configured.
+              Email delivery is not connected yet. To enable analysis-complete alerts, flagged
+              document alerts, and weekly digests, configure Custom SMTP (Resend/SendGrid/SES) in
+              Supabase Dashboard → Authentication → SMTP Settings, or set{" "}
+              <code className="rounded bg-muted px-1 py-0.5 text-[11px]">RESEND_API_KEY</code> on
+              the server (see <code className="rounded bg-muted px-1 py-0.5 text-[11px]">CONFIGURATION_GUIDE.md</code>).
             </p>
           </Card>
         </TabsContent>
@@ -602,7 +604,9 @@ function SettingsPage() {
                 </h3>
               </div>
               <p className="text-xs text-muted-foreground mt-1 max-w-xl">
-                These connectors are shown for planning only. None currently authenticates with an external provider or transfers files.
+                These connectors require server-side OAuth client secrets or institutional API
+                tokens. See <code className="rounded bg-muted px-1 py-0.5 text-[11px]">CONFIGURATION_GUIDE.md</code>{" "}
+                for step-by-step setup instructions for Google Drive, OneDrive, Canvas, and Moodle.
               </p>
             </div>
 

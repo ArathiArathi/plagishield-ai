@@ -38,6 +38,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -839,6 +840,9 @@ function DocumentsPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Version history — {historyOpen?.name}</DialogTitle>
+            <DialogDescription>
+              View and download previously uploaded versions of this document.
+            </DialogDescription>
           </DialogHeader>
           <div className="max-h-[60vh] overflow-y-auto">
             <Table>
@@ -878,11 +882,11 @@ function DocumentsPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Submission details</DialogTitle>
+            <DialogDescription>
+              These details appear on the cover page of every generated report.
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            <p className="text-xs text-muted-foreground">
-              These details appear on the cover page of every generated report.
-            </p>
             <div className="space-y-1.5">
               <Label>Document type</Label>
               <Select
