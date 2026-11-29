@@ -140,6 +140,7 @@ function AnalysisPage() {
   const { drain: drainQueue } = useAnalysisQueue({ autoStart: true });
   const [tab, setTab] = useState("highlights");
   const [rerunning, setRerunning] = useState(false);
+  const [ignoreReferences, setIgnoreReferences] = useState(true);
 
   const documents = useMemo(() => data?.documents ?? [], [data?.documents]);
   const selectedDoc = useMemo(
@@ -235,6 +236,7 @@ function AnalysisPage() {
           analysisId: targetAnalysisId,
           documentId: selectedDoc.id,
           versionId: version.id,
+          ignoreReferences,
         },
       })) as { ok: boolean; error?: string; retryAfter?: number };
       if (!res.ok) throw new Error(res.error ?? "Analysis failed");
@@ -326,6 +328,15 @@ function AnalysisPage() {
                 ))}
               </SelectContent>
             </Select>
+            <label className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-foreground cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={ignoreReferences}
+                onChange={(e) => setIgnoreReferences(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-border accent-primary"
+              />
+              Ignore references &amp; bibliography
+            </label>
             <Button size="sm" onClick={handleRerun} disabled={isProcessing}>
               {isProcessing ? (
                 <>
@@ -502,68 +513,68 @@ function AnalysisPage() {
 
             <Card className="p-5 min-w-0 overflow-hidden">
               <Tabs value={tab} onValueChange={setTab} className="min-w-0">
-                <TabsList className="flex flex-wrap h-auto w-full justify-start gap-1.5 bg-muted/60 p-1.5 rounded-lg">
+                <TabsList className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 h-auto w-full gap-2 bg-transparent p-0">
                   <TabsTrigger
                     value="highlights"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs whitespace-nowrap"
+                    className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
                   >
-                    <Highlighter className="h-3.5 w-3.5" />
+                    <Highlighter className="h-3.5 w-3.5 shrink-0" />
                     Highlights
                   </TabsTrigger>
                   <TabsTrigger
                     value="evidence"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs whitespace-nowrap"
+                    className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
                   >
-                    <Quote className="h-3.5 w-3.5" />
+                    <Quote className="h-3.5 w-3.5 shrink-0" />
                     Evidence
                   </TabsTrigger>
                   <TabsTrigger
                     value="issues"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs whitespace-nowrap"
+                    className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
                   >
-                    <ListChecks className="h-3.5 w-3.5" />
+                    <ListChecks className="h-3.5 w-3.5 shrink-0" />
                     Issues
                   </TabsTrigger>
                   <TabsTrigger
                     value="plagiarism"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs whitespace-nowrap"
+                    className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
                   >
-                    <FileText className="h-3.5 w-3.5" />
+                    <FileText className="h-3.5 w-3.5 shrink-0" />
                     Text similarity
                   </TabsTrigger>
                   <TabsTrigger
                     value="ai"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs whitespace-nowrap"
+                    className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
                   >
-                    <Sparkles className="h-3.5 w-3.5" />
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
                     Writing patterns
                   </TabsTrigger>
                   <TabsTrigger
                     value="grammar"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs whitespace-nowrap"
+                    className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
                   >
-                    <Check className="h-3.5 w-3.5" />
+                    <Check className="h-3.5 w-3.5 shrink-0" />
                     Grammar
                   </TabsTrigger>
                   <TabsTrigger
                     value="citation"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs whitespace-nowrap"
+                    className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
                   >
-                    <BookOpen className="h-3.5 w-3.5" />
+                    <BookOpen className="h-3.5 w-3.5 shrink-0" />
                     Citation
                   </TabsTrigger>
                   <TabsTrigger
                     value="recs"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs whitespace-nowrap"
+                    className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
                   >
-                    <Lightbulb className="h-3.5 w-3.5" />
+                    <Lightbulb className="h-3.5 w-3.5 shrink-0" />
                     Review notes
                   </TabsTrigger>
                   <TabsTrigger
                     value="improve"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs whitespace-nowrap"
+                    className="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
                   >
-                    <Wand2 className="h-3.5 w-3.5" />
+                    <Wand2 className="h-3.5 w-3.5 shrink-0" />
                     Improve Paper
                   </TabsTrigger>
                 </TabsList>

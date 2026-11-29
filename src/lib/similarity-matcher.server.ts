@@ -164,15 +164,17 @@ function findExactSpans(
   return mergeSpans(spans);
 }
 
-function documentExclusions(text: string): Range[] {
+function documentExclusions(text: string, excludeReferences = true): Range[] {
   const ranges: Range[] = [];
 
-  // A bibliography is excluded only when a recognised heading occupies its own
-  // line. This avoids stopping at an ordinary sentence mentioning references.
-  const referenceHeading =
-    /^\s*(?:\d+(?:\.\d+)*\s+)?(?:references|bibliography|works cited|literature cited|reference list)\s*:?[ \t]*$/gim;
-  const heading = referenceHeading.exec(text);
-  if (heading) ranges.push({ start: heading.index, end: text.length });
+  if (excludeReferences) {
+    // A bibliography is excluded only when a recognised heading occupies its own
+    // line. This avoids stopping at an ordinary sentence mentioning references.
+    const referenceHeading =
+      /^\s*(?:\d+(?:\.\d+)*\s+)?(?:references|bibliography|works cited|literature cited|reference list)\s*:?[ \t]*$/gim;
+    const heading = referenceHeading.exec(text);
+    if (heading) ranges.push({ start: heading.index, end: text.length });
+  }
 
   // Exclude clearly delimited quotations. Single straight quotes are omitted
   // because apostrophes and contractions make them ambiguous.
@@ -246,9 +248,30 @@ function domainFromUrl(url?: string): string | undefined {
   }
 }
 
+/** Extract inline citation markers and reference section heading/entries for report highlighting. */
+export function extractCitationHighlightRanges(text: string): Array<{ start: number; end: number; text: string }> {
+  const out: Array<{ start: number; end: number; text: string }> = [];
+  const patterns = [
+    /\[(?:\d+(?:\s*[-,]\s*\d+)*)\]/g,
+    /\([A-Z][A-Za-z'’-]+(?:\s+et\s+al\.)?(?:,\s*|\s+)(?:19|20)\d{2}[a-z]?\)/g,
+    /\b[A-Z][A-Za-z'’-]+(?:\s+et\s+al\.)?\s+\((?:19|20)\d{2}[a-z]?\)/g,
+    /^\s*\[\d+\]\s+[^\n]{15,240}/gm,
+  ];
+  for (const re of patterns) {
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      out.push({ start: m.index, end: m.index + m[0].length, text: m[0] });
+      if (out.length >= 80) break;
+    }
+    if (out.length >= 80) break;
+  }
+  return out;
+}
+
 export function matchDocumentAgainstSources(
   text: string,
   sources: MatchSource[],
+  options: { excludeReferences?: boolean } = {},
 ): {
   score: number;
   matched_words: number;
@@ -258,7 +281,7 @@ export function matchDocumentAgainstSources(
   highlights: MatchHighlight[];
 } {
   const documentWords = tokensWithOffsets(text);
-  const exclusions = documentExclusions(text);
+  const exclusions = documentExclusions(text, options.excludeReferences ?? true);
   const eligibleWords = documentWords.filter((word) => !isExcluded(word, exclusions)).length;
   const excludedWords = documentWords.length - eligibleWords;
 
