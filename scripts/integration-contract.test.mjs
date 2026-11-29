@@ -290,3 +290,13 @@ test("citation lookup preserves the difference between not found and index unava
   assert.match(pdf, /Citation verification is incomplete/);
   assert.match(pdf, /value: citationAssessed \? `\$\{cit\.toFixed\(0\)\}%` : "N\/A"/);
 });
+
+
+test("analysis detail screen and quick PDF do not turn unavailable citation checks into zero", async () => {
+  const analysis = await read("../src/routes/analysis.tsx");
+  assert.match(analysis, /status\?: "complete" \| "partial" \| "unavailable" \| "no_references"/);
+  assert.match(analysis, /results\.citations\?\.status === "partial"/);
+  assert.match(analysis, /Citation verification is incomplete/);
+  assert.match(analysis, /Citation health was not assessed/);
+  assert.match(analysis, /: null,/);
+});
