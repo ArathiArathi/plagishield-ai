@@ -25,7 +25,8 @@ test("analysis queue uses an atomic pending-to-processing claim", async () => {
   const queue = source.slice(source.indexOf("export const processQueue"));
   assert.match(queue, /\.eq\("status", "pending"\)[\s\S]*?\.select\("id"\)/);
   assert.match(queue, /if \(!claimed\) return \{ started: false as const, reason: "claimed" as const \}/);
-  assert.match(queue, /return execute\(ctx/);
+  assert.match(queue, /const res = await execute\(ctx/);
+  assert.match(queue, /return \{ started: true as const, \.\.\.res \}/);
 });
 
 test("analysis page does not update processing status before the worker validates the request", async () => {
