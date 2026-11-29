@@ -82,6 +82,7 @@ test("production auth redirects always use the canonical PlagiShield origin", as
   assert.match(appUrl, /https:\/\/plagishieldai\.vercel\.app/);
   assert.match(start, /canonicalHostMiddleware/);
   assert.match(start, /status: 308/);
+  assert.match(start, /VERCEL_ENV === "preview"/);
   assert.match(start, /requestMiddleware: \[canonicalHostMiddleware/);
   assert.doesNotMatch(root, /rel: "canonical"/);
   assert.match(home, /rel: "canonical", href: APP_URLS\.home/);
