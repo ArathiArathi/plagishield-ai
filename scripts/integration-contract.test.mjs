@@ -108,3 +108,9 @@ test("Vercel is configured for TanStack Start and does not force a static-only o
   assert.equal("outputDirectory" in config, false);
   assert.equal("buildCommand" in config, false);
 });
+
+
+test("Vercel builds explicitly select the Nitro Vercel runtime preset", async () => {
+  const vite = await read("../vite.config.ts");
+  assert.match(vite, /preset: process\.env\.VERCEL \? "vercel" : undefined/);
+});
