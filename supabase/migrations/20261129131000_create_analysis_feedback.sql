@@ -50,6 +50,7 @@ create policy "Users can submit feedback for their own analyses"
   for insert to authenticated
   with check (
     user_id = auth.uid()
+    and review_status = 'pending'
     and exists (
       select 1
       from public.analyses a
@@ -64,6 +65,7 @@ create policy "Users can update feedback for their own analyses"
   for update to authenticated
   using (
     user_id = auth.uid()
+    and review_status = 'pending'
     and exists (
       select 1
       from public.analyses a
@@ -74,6 +76,7 @@ create policy "Users can update feedback for their own analyses"
   )
   with check (
     user_id = auth.uid()
+    and review_status = 'pending'
     and exists (
       select 1
       from public.analyses a
@@ -96,6 +99,24 @@ create policy "Users can delete feedback for their own analyses"
         and d.owner_id = auth.uid()
     )
   );
+
+create or replace function public.prevent_client_feedback_approval()
+returns trigger
+language plpgsql
+set search_path = public
+as $
+begin
+  if auth.role() = 'authenticated'
+     and new.review_status is distinct from old.review_status then
+    raise exception 'Feedback review status can only be changed by an administrator.';
+  end if;
+  return new;
+end;
+$;
+
+create trigger analysis_feedback_review_guard
+  before update on public.analysis_feedback
+  for each row execute function public.prevent_client_feedback_approval();
 
 create trigger analysis_feedback_touch
   before update on public.analysis_feedback
