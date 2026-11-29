@@ -5,6 +5,14 @@ import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limiter.server";
 
 type AuthCtx = { userId: string };
 
+/** Returns only whether the server has a Gemini key; never exposes the key itself. */
+export const getGeminiConfigurationFn = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async () => {
+    const { hasServerGeminiKey, DEFAULT_GEMINI_MODEL } = await import("@/lib/gemini.server");
+    return { configured: hasServerGeminiKey(), model: DEFAULT_GEMINI_MODEL };
+  });
+
 const ImprovePaperSchema = z.object({
   documentName: z.string().min(1).max(255),
   similarityScore: z.number().min(0).max(100),
