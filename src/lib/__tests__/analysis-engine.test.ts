@@ -1,6 +1,8 @@
 /* eslint-disable no-control-regex */
 import { describe, expect, it } from "bun:test";
 import { buildReport, buildSourceIndexMap, SOURCE_PALETTE } from "../report-pdf";
+import { extractText } from "../text-extract.server";
+import { jsPDF } from "jspdf";
 
 describe("Sanitization & Postgres Safety", () => {
   it("strips null bytes and control characters to prevent Postgres 22P05 error", () => {
@@ -238,5 +240,20 @@ describe("PDF Report Generation with Source Index & Highlights", () => {
     expect(normalized).toContain("Paragraph one starts here.\nLine two of p1.");
     expect(normalized).toContain("\n\nParagraph two after double newline.");
     expect(normalized.split("\n\n").length).toBe(2);
+  });
+
+  it("extracts clean readable text from PDF without CID font corruption", async () => {
+    const pdf = new jsPDF();
+    pdf.text("AI for IIoT Security Architecture", 10, 10);
+    pdf.text("Industrial Internet of Things architectures face unique threats.", 10, 20);
+    pdf.text("Anomaly detection models mitigate targeted cyber-physical attacks.", 10, 30);
+    const buf = pdf.output("arraybuffer");
+
+    const res = await extractText(buf, "AI_for_IIoT_Security.pdf");
+    expect(res.text).toContain("AI for IIoT Security Architecture");
+    expect(res.text).toContain("Industrial Internet of Things");
+    expect(res.text).not.toContain("Ļñ");
+    expect(res.text).not.toContain("ĉÑ");
+    expect(res.text).not.toContain("ĉé");
   });
 });

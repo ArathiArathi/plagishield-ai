@@ -143,8 +143,17 @@ function AnalysisPage() {
     [data?.analyses, selectedDoc?.id],
   );
   const results = (analysis?.results ?? {}) as Results;
+  const rawTextSample = results.document_text || results.text_excerpt || "";
+  const hasCorruptedCid = useMemo(() => {
+    if (!rawTextSample || rawTextSample.length < 15) return false;
+    const cidMatches = rawTextSample.match(/\b[ĉĻ][\p{L}\p{N}]\b/gu) ?? [];
+    const words = rawTextSample.match(/[\p{L}\p{N}]+/gu) ?? [];
+    return words.length >= 3 && cidMatches.length / words.length > 0.15;
+  }, [rawTextSample]);
+
   const isOutdated =
-    Boolean(analysis) && (!results.meta?.engine_version || results.meta.engine_version !== "2.2.0");
+    Boolean(analysis) &&
+    (!results.meta?.engine_version || results.meta.engine_version !== "2.2.0" || hasCorruptedCid);
 
   const handleDownloadPdf = () => {
     if (!selectedDoc || !analysis) return;
@@ -429,14 +438,17 @@ function AnalysisPage() {
       {status === "completed" && !rerunning ? (
         <>
           {isOutdated && (
-            <Card className="flex flex-wrap items-center justify-between gap-3 border-warning/30 bg-warning/5 p-4">
+            <Card className="flex flex-wrap items-center justify-between gap-3 border-amber-500/30 bg-amber-500/10 p-4">
               <div>
                 <p className="text-sm font-medium text-foreground">
-                  This analysis uses an older engine version
+                  {hasCorruptedCid
+                    ? "Updated CMap & Font Decoder Available"
+                    : "This analysis uses an older engine version"}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Re-run it to use updated source retrieval, citation exclusions, full-text storage
-                  and annotated PDF output.
+                  {hasCorruptedCid
+                    ? "This document contains custom font glyphs (CID) that can now be cleanly decoded into full readable text, accurate source matches, and in-text highlights."
+                    : "Re-run it to use updated source retrieval, citation exclusions, full-text storage and annotated PDF output."}
                 </p>
               </div>
               <Button size="sm" onClick={handleRerun}>
