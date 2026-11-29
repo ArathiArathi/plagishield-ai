@@ -82,6 +82,7 @@ export type Database = {
           module: string;
           outcome: string;
           allow_training: boolean;
+          review_status: string;
           created_at: string;
           updated_at: string;
         };
@@ -92,6 +93,7 @@ export type Database = {
           module: string;
           outcome: string;
           allow_training?: boolean;
+          review_status?: string;
           created_at?: string;
           updated_at?: string;
         };
@@ -102,6 +104,7 @@ export type Database = {
           module?: string;
           outcome?: string;
           allow_training?: boolean;
+          review_status?: string;
           created_at?: string;
           updated_at?: string;
         };
