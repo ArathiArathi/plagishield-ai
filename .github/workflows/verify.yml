@@ -32,8 +32,11 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Install dependencies and reconcile the stale lockfile
-        run: npm install --no-audit --no-fund
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Run ESLint
         run: npm run lint
