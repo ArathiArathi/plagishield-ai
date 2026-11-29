@@ -97,6 +97,7 @@
   },
   "overrides": {
     "@tanstack/start-server-core": "1.169.45",
-    "@tanstack/router-core": "1.171.39"
+    "@tanstack/router-core": "1.171.39",
+    "esbuild": "0.28.2"
   }
 }
