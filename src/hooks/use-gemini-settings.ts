@@ -26,11 +26,11 @@ const DEFAULT_SETTINGS: GeminiSettings = {
  * a client-side default. The API key itself never leaves the server.
  */
 export function useGeminiSettings() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const getConfiguration = useServerFn(getGeminiConfigurationFn);
   const status = useQuery({
     queryKey: ["gemini-configuration", user?.id],
-    enabled: Boolean(user?.id),
+    enabled: Boolean(user?.id) && !authLoading,
     queryFn: () => getConfiguration({ data: undefined }),
     staleTime: 5 * 60 * 1000,
     retry: false,
@@ -45,7 +45,7 @@ export function useGeminiSettings() {
     geminiRequestOpts: {
       model: (status.data?.model as GeminiModelOption | undefined) ?? DEFAULT_SETTINGS.model,
     },
-    isLoading: status.isLoading,
+    isLoading: authLoading || status.isLoading,
     error: status.error,
   };
 }
