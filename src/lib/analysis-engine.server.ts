@@ -1781,7 +1781,25 @@ export async function analyzeDocument(
         aiScore,
         grammarScore: grammar.score,
         citationScore: citations.score,
+        citationStatus: citations.status,
+        aiConfidence: confidence === "medium" ? "medium" : "low",
+        aiReasoning: judgement?.reasoning || sty.reasoning,
         matchesCount: plag.matches.length,
+        matchedSources: plag.matches.slice(0, 12).map((match) => ({
+          source: match.source,
+          url: match.url,
+          overlap: match.similarity,
+          submissionPassage: match.snippet,
+          sourcePassage: match.matched_snippet,
+        })),
+        grammarIssues: grammar.issues.slice(0, 20).map((issue) => ({
+          type: issue.type,
+          severity: issue.severity,
+          passage: issue.text,
+          suggestion: issue.suggestion,
+          message: issue.message,
+        })),
+        citationWarnings: citations.issues.slice(0, 20),
         textExcerpt: text.slice(0, 3500),
       });
     }
