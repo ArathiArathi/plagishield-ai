@@ -206,7 +206,15 @@ function pdfTextFromContent(content: string): string {
         }
       }
     }
-    if (line.trim()) out += line.trim() + "\n";
+    const cleanLine = line.trim();
+    if (cleanLine.length > 0) {
+      // Validate that cleanLine contains readable printable text, not binary noise
+      const visible = cleanLine.replace(/\s+/g, "");
+      const printable = (visible.match(/[\p{L}\p{N}.,;:!?'"()/\-_&%$#@+=]/gu) ?? []).length;
+      if (visible.length === 0 || printable / visible.length >= 0.7) {
+        out += cleanLine + "\n";
+      }
+    }
   }
   return out;
 }
@@ -241,9 +249,22 @@ async function extractPdf(bytes: Uint8Array): Promise<string> {
     const end = raw.indexOf("endstream", start);
     if (end < 0) break;
     streamRe.lastIndex = end + 9;
+
+    // Check the preceding dictionary to filter out non-text streams (Images, Fonts, XRef)
+    const dictStart = raw.lastIndexOf("<<", m.index);
+    const dictStr =
+      dictStart >= 0 && dictStart > m.index - 500 ? raw.slice(dictStart, m.index) : "";
+    if (
+      /\/Subtype\s*\/(?:Image|Form)\b/i.test(dictStr) ||
+      /\/Type\s*\/(?:XRef|Font|FontDescriptor|Halftone)\b/i.test(dictStr)
+    ) {
+      continue;
+    }
+
     const slice = trimStreamBytes(bytes.subarray(start, end));
     extracted += 1;
     let content = "";
+    const hasFilter = /\/Filter\b/i.test(dictStr);
 
     // 1. Try zlib inflate
     try {
@@ -253,13 +274,19 @@ async function extractPdf(bytes: Uint8Array): Promise<string> {
       try {
         content = decodeUtf8(await inflate(slice, "deflate-raw"));
       } catch {
-        content = latin1(slice);
+        // ONLY treat as text if the stream was NOT compressed (i.e. no /Filter)
+        if (!hasFilter) {
+          content = decodeUtf8(slice);
+        }
       }
     }
 
     if (!content) continue;
     if (/(Tj|TJ|'|")/.test(content)) {
-      text += pdfTextFromContent(content) + "\n";
+      const extractedContent = pdfTextFromContent(content);
+      if (extractedContent.trim()) {
+        text += extractedContent + "\n";
+      }
     }
   }
 
@@ -271,10 +298,18 @@ async function extractPdf(bytes: Uint8Array): Promise<string> {
       const fallbackLines = literalMatches
         .map((lm) => {
           const inner = lm.match(/\((?:\\.|[^\\()])*\)/)?.[0];
-          return inner ? pdfUnescape(inner.slice(1, -1)) : "";
+          return inner ? pdfUnescape(inner.slice(1, -1)).trim() : "";
         })
-        .filter((l) => l.trim().length > 2);
-      text += "\n" + fallbackLines.join(" ");
+        .filter((l) => {
+          if (l.length < 3) return false;
+          // Must have at least 70% printable natural language characters and some letters
+          const visible = l.replace(/\s+/g, "");
+          const printable = (visible.match(/[\p{L}\p{N}.,;:!?'"()-]/gu) ?? []).length;
+          return /[\p{L}]/u.test(l) && printable / visible.length >= 0.7;
+        });
+      if (fallbackLines.length > 0) {
+        text += "\n" + fallbackLines.join("\n");
+      }
     }
   }
 
@@ -319,26 +354,36 @@ export async function extractText(
   // Fallback for visual documents, diagrams, or presentations with embedded text labels
   if (!rawText || rawText.trim().length < 20) {
     const rawLatin = latin1(bytes);
-    const textChunks = rawLatin.match(/[\p{L}\p{N}.,;:!?'"()\s-]{8,}/gu) ?? [];
-    const validChunks = textChunks
+    // Only extract clean sequences of actual readable words (at least 2 consecutive readable words)
+    const wordMatches = rawLatin.match(/\b[\p{L}]{3,}(?:\s+[\p{L}\p{N}]{2,}){1,}\b/gu) ?? [];
+    const validWords = wordMatches
       .map((c) => c.trim())
       .filter(
         (c) =>
-          !/^(stream|endstream|xref|trailer|startxref|\/Filter|\/Length|\/Type)/i.test(c) &&
-          c.length >= 8,
+          !/^(stream|endstream|xref|trailer|startxref|obj|endobj|Filter|FlateDecode|Length|Type|Font|Encoding|MediaBox)/i.test(
+            c,
+          ) &&
+          c.length >= 6 &&
+          !/[<>{}[\]\\]/.test(c),
       );
-    if (validChunks.length > 0) {
-      rawText += "\n" + validChunks.slice(0, 100).join(" ");
+    if (validWords.length > 0) {
+      rawText = validWords.slice(0, 50).join("\n");
       method = "embedded-tokens";
     }
   }
 
   // CRITICAL: Strip null bytes (\u0000) and control characters that trigger Postgres error 22P05
+  // Also preserve paragraph structures
   const sanitized = rawText
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
     .replace(/\0/g, "")
     .replace(/\u0000/g, "")
     .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, " ")
     .replace(/\uFFFD/g, " ")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
     .trim();
 
   return { text: sanitized, method };

@@ -85,6 +85,9 @@ export type ReportInput = {
   authorName?: string | null;
   paperTitle?: string | null;
   similarity: number;
+  ai?: number;
+  grammar?: number;
+  citation?: number;
   results: ReportResults;
 };
 
@@ -340,19 +343,225 @@ function documentBlock(ctx: Ctx, input: ReportInput) {
 
 /* ------------------------------------------- composition, highlights, issues */
 
-const CATEGORY_FILL: Record<string, [number, number, number]> = {
-  plagiarism: [255, 214, 214],
-  ai: [255, 235, 186],
-  grammar: [214, 231, 255],
-  citation: [212, 236, 224],
+/* ------------------------------------------- composition, highlights, issues */
+
+export type SourcePaletteColor = {
+  primary: [number, number, number];
+  highlightFill: [number, number, number];
+  badgeBg: [number, number, number];
+  badgeText: [number, number, number];
+  hex: string;
 };
 
-const CATEGORY_LABEL: Record<string, string> = {
-  plagiarism: "Text similarity match",
-  ai: "Writing-pattern signal",
-  grammar: "Language & grammar issue",
-  citation: "Scholarly citation",
+export const SOURCE_PALETTE: SourcePaletteColor[] = [
+  {
+    primary: [220, 38, 38], // 1: Coral Red
+    highlightFill: [254, 226, 226],
+    badgeBg: [220, 38, 38],
+    badgeText: [255, 255, 255],
+    hex: "#DC2626",
+  },
+  {
+    primary: [37, 99, 235], // 2: Royal Blue
+    highlightFill: [219, 234, 254],
+    badgeBg: [37, 99, 235],
+    badgeText: [255, 255, 255],
+    hex: "#2563EB",
+  },
+  {
+    primary: [217, 119, 6], // 3: Amber Orange
+    highlightFill: [254, 243, 199],
+    badgeBg: [217, 119, 6],
+    badgeText: [255, 255, 255],
+    hex: "#D97706",
+  },
+  {
+    primary: [5, 150, 105], // 4: Emerald Green
+    highlightFill: [209, 250, 229],
+    badgeBg: [5, 150, 105],
+    badgeText: [255, 255, 255],
+    hex: "#059669",
+  },
+  {
+    primary: [124, 58, 237], // 5: Purple
+    highlightFill: [237, 233, 254],
+    badgeBg: [124, 58, 237],
+    badgeText: [255, 255, 255],
+    hex: "#7C3AED",
+  },
+  {
+    primary: [8, 145, 178], // 6: Cyan Teal
+    highlightFill: [207, 250, 254],
+    badgeBg: [8, 145, 178],
+    badgeText: [255, 255, 255],
+    hex: "#0891B2",
+  },
+  {
+    primary: [192, 38, 211], // 7: Fuchsia
+    highlightFill: [250, 232, 255],
+    badgeBg: [192, 38, 211],
+    badgeText: [255, 255, 255],
+    hex: "#C026D3",
+  },
+  {
+    primary: [79, 70, 229], // 8: Indigo
+    highlightFill: [224, 231, 255],
+    badgeBg: [79, 70, 229],
+    badgeText: [255, 255, 255],
+    hex: "#4F46E5",
+  },
+  {
+    primary: [225, 29, 72], // 9: Rose
+    highlightFill: [255, 228, 230],
+    badgeBg: [225, 29, 72],
+    badgeText: [255, 255, 255],
+    hex: "#E11D48",
+  },
+  {
+    primary: [71, 85, 105], // 10: Slate Blue
+    highlightFill: [241, 245, 249],
+    badgeBg: [71, 85, 105],
+    badgeText: [255, 255, 255],
+    hex: "#475569",
+  },
+];
+
+const CATEGORY_CONFIG: Record<
+  string,
+  { label: string; badge: string; palette: SourcePaletteColor }
+> = {
+  plagiarism: {
+    label: "Text similarity match",
+    badge: "1",
+    palette: SOURCE_PALETTE[0]!,
+  },
+  ai: {
+    label: "Writing-pattern signal",
+    badge: "AI",
+    palette: {
+      primary: [180, 83, 9],
+      highlightFill: [254, 243, 199],
+      badgeBg: [180, 83, 9],
+      badgeText: [255, 255, 255],
+      hex: "#B45309",
+    },
+  },
+  grammar: {
+    label: "Language & grammar issue",
+    badge: "G",
+    palette: {
+      primary: [2, 132, 199],
+      highlightFill: [224, 242, 254],
+      badgeBg: [2, 132, 199],
+      badgeText: [255, 255, 255],
+      hex: "#0284C7",
+    },
+  },
+  citation: {
+    label: "Scholarly citation",
+    badge: "C",
+    palette: {
+      primary: [124, 58, 237],
+      highlightFill: [243, 232, 255],
+      badgeBg: [124, 58, 237],
+      badgeText: [255, 255, 255],
+      hex: "#7C3AED",
+    },
+  },
 };
+
+export type SourceMatchItem = {
+  index: number;
+  source: string;
+  url?: string;
+  similarity: number;
+  domain?: string;
+  snippet?: string;
+  matched_snippet?: string;
+  type?: string;
+  provider?: string;
+  matched_words?: number;
+  match_count?: number;
+  palette: SourcePaletteColor;
+};
+
+export type HighlightLocation = {
+  sourceIndex: number;
+  badgeLabel: string;
+  page: number;
+  paragraph: number;
+  textSnippet: string;
+};
+
+export type SourceIndexMap = {
+  matches: SourceMatchItem[];
+  byKey: Map<string, SourceMatchItem>;
+};
+
+export function buildSourceIndexMap(input: ReportInput): SourceIndexMap {
+  const rawMatches = input.results.plagiarism?.matches ?? [];
+  const matches: SourceMatchItem[] = [];
+  const byKey = new Map<string, SourceMatchItem>();
+
+  rawMatches.forEach((m, idx) => {
+    const index = idx + 1;
+    const palette = SOURCE_PALETTE[idx % SOURCE_PALETTE.length]!;
+    const item: SourceMatchItem = {
+      index,
+      source: m.source || `Matched Source #${index}`,
+      url: m.url,
+      similarity: Number(m.similarity ?? 0),
+      domain: m.domain,
+      snippet: m.snippet,
+      matched_snippet: m.matched_snippet,
+      type: m.type,
+      provider: m.provider,
+      matched_words: m.matched_words,
+      match_count: m.match_count,
+      palette,
+    };
+    matches.push(item);
+    if (m.url) byKey.set(m.url.toLowerCase(), item);
+    if (m.source) byKey.set(m.source.toLowerCase(), item);
+  });
+
+  return { matches, byKey };
+}
+
+function resolveHighlightSource(
+  h: PdfHighlight,
+  sourceMap: SourceIndexMap,
+): SourceMatchItem | null {
+  if (h.url && sourceMap.byKey.has(h.url.toLowerCase())) {
+    return sourceMap.byKey.get(h.url.toLowerCase())!;
+  }
+  if (h.source && sourceMap.byKey.has(h.source.toLowerCase())) {
+    return sourceMap.byKey.get(h.source.toLowerCase())!;
+  }
+  if (h.category === "plagiarism") {
+    if (sourceMap.matches.length > 0) {
+      return sourceMap.matches[0]!;
+    }
+    const nextIdx = sourceMap.matches.length + 1;
+    const palette = SOURCE_PALETTE[(nextIdx - 1) % SOURCE_PALETTE.length]!;
+    const newItem: SourceMatchItem = {
+      index: nextIdx,
+      source: h.source || "Retrieved external source",
+      url: h.url,
+      similarity: Number(h.score ?? 100),
+      snippet: h.text,
+      matched_snippet: h.matched_snippet,
+      type: h.note,
+      provider: h.provider,
+      palette,
+    };
+    sourceMap.matches.push(newItem);
+    if (h.url) sourceMap.byKey.set(h.url.toLowerCase(), newItem);
+    if (h.source) sourceMap.byKey.set(h.source.toLowerCase(), newItem);
+    return newItem;
+  }
+  return null;
+}
 
 function compositionSection(ctx: Ctx, input: ReportInput) {
   const slices = (input.results.composition ?? []).filter((slice) => slice && slice.words >= 0);
@@ -383,28 +592,87 @@ function compositionSection(ctx: Ctx, input: ReportInput) {
   );
 }
 
-function legendRow(ctx: Ctx, categories: string[]) {
+function legendRow(ctx: Ctx, categories: string[], sourceMap: SourceIndexMap) {
   const { doc } = ctx;
-  ensure(ctx, 10);
+  ensure(ctx, 16);
   let x = M;
+
   doc
     .setFont("helvetica", "normal")
     .setFontSize(7.5)
     .setTextColor(...MUTED);
-  categories.forEach((c) => {
-    doc.setFillColor(...(CATEGORY_FILL[c] ?? [230, 230, 230]));
-    doc.rect(x, ctx.y - 3, 4, 4, "F");
-    doc.setDrawColor(...LINE);
-    doc.setLineWidth(0.2);
-    doc.rect(x, ctx.y - 3, 4, 4);
-    const label = CATEGORY_LABEL[c] ?? c;
-    doc.text(label, x + 5.5, ctx.y);
-    x += 6 + doc.getTextWidth(label) + 6;
-  });
-  ctx.y += 7;
+
+  // If plagiarism is enabled, show the numbered source pills
+  if (categories.includes("plagiarism")) {
+    if (sourceMap.matches.length > 0) {
+      for (const m of sourceMap.matches.slice(0, 6)) {
+        const badgeText = `[${m.index}]`;
+        const labelText = `${badgeText} ${m.source.length > 24 ? m.source.slice(0, 24) + "..." : m.source} (${m.similarity.toFixed(1)}%)`;
+        doc.setFont("helvetica", "bold").setFontSize(7.5);
+        const w = doc.getTextWidth(labelText) + 6;
+        if (x + w > W - M) {
+          x = M;
+          ctx.y += 6;
+          ensure(ctx, 8);
+        }
+        // Badge indicator
+        doc.setFillColor(...m.palette.badgeBg);
+        doc.roundedRect(x, ctx.y - 3, 5, 4, 0.8, 0.8, "F");
+        doc.setTextColor(255, 255, 255);
+        doc.setFont("helvetica", "bold").setFontSize(6.5);
+        doc.text(String(m.index), x + 2.5, ctx.y, { align: "center" });
+
+        // Label
+        doc.setTextColor(...NAVY);
+        doc.setFont("helvetica", "normal").setFontSize(7.5);
+        const srcText = `${m.source.length > 22 ? m.source.slice(0, 22) + "..." : m.source} (${m.similarity.toFixed(1)}%)`;
+        doc.text(srcText, x + 6.5, ctx.y);
+        x += 7 + doc.getTextWidth(srcText) + 5;
+      }
+    } else {
+      doc.setFillColor(230, 245, 235);
+      doc.roundedRect(x, ctx.y - 3, 4, 4, 0.8, 0.8, "F");
+      doc.setTextColor(22, 101, 52);
+      doc.text("Original content — No external match", x + 6, ctx.y);
+      x += 6 + doc.getTextWidth("Original content — No external match") + 8;
+    }
+  }
+
+  // Non-plagiarism categories (AI, Grammar, Citation)
+  for (const cat of categories) {
+    if (cat === "plagiarism") continue;
+    const cfg = CATEGORY_CONFIG[cat];
+    if (!cfg) continue;
+    const label = cfg.label;
+    const badgeText = cfg.badge;
+    const itemW = 8 + doc.getTextWidth(label) + 6;
+    if (x + itemW > W - M) {
+      x = M;
+      ctx.y += 6;
+      ensure(ctx, 8);
+    }
+    doc.setFillColor(...cfg.palette.badgeBg);
+    doc.roundedRect(x, ctx.y - 3, 6, 4, 0.8, 0.8, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold").setFontSize(6);
+    doc.text(badgeText, x + 3, ctx.y, { align: "center" });
+
+    doc.setTextColor(60, 70, 85);
+    doc.setFont("helvetica", "normal").setFontSize(7.5);
+    doc.text(label, x + 7.5, ctx.y);
+    x += 8 + doc.getTextWidth(label) + 6;
+  }
+
+  ctx.y += 8;
 }
 
-function highlightedBody(ctx: Ctx, input: ReportInput, categories: string[]) {
+function highlightedBody(
+  ctx: Ctx,
+  input: ReportInput,
+  categories: string[],
+  sourceMap: SourceIndexMap,
+  locations: HighlightLocation[],
+) {
   const raw = input.results.document_text || input.results.text_excerpt || "";
   const highlights = ([] as PdfHighlight[])
     .concat(input.results.plagiarism?.highlights ?? [])
@@ -412,7 +680,7 @@ function highlightedBody(ctx: Ctx, input: ReportInput, categories: string[]) {
     .concat(input.results.grammar?.highlights ?? [])
     .filter((h) => categories.includes(String(h.category)));
 
-  sectionTitle(ctx, "Submission Text — Highlighted Issue Annotations");
+  sectionTitle(ctx, "Submission Text — Annotated Document");
   if (!raw.trim()) {
     paragraph(
       ctx,
@@ -421,25 +689,27 @@ function highlightedBody(ctx: Ctx, input: ReportInput, categories: string[]) {
     return;
   }
 
-  if (!input.results.document_text)
+  if (!input.results.document_text) {
     paragraph(
       ctx,
-      "This older saved analysis contains only a text excerpt. Re-run the analysis to export the complete extracted submission. The text below is reconstructed from extraction and does not retain the source file's page layout or images.",
+      "This older saved analysis contains only a text excerpt. Re-run the analysis to export the complete extracted submission. Original formatting, layout, and embedded images are not retained by the text extractor.",
       { size: 7.5, color: MUTED },
     );
-  else if (input.results.meta?.truncated)
+  } else if (input.results.meta?.truncated) {
     paragraph(
       ctx,
-      `The first ${Number(input.results.meta.character_limit ?? 120000).toLocaleString()} characters were analyzed and are reproduced below. The remainder of the source file was not included. Original page layout, embedded images and typography are not retained by the text extractor.`,
+      `The first ${Number(input.results.meta.character_limit ?? 120000).toLocaleString()} characters were analyzed and are reproduced below. Original page layout, embedded images and typography are not retained by the text extractor.`,
       { size: 7.5, color: MUTED },
     );
-  else
+  } else {
     paragraph(
       ctx,
-      "The complete extracted submission is reproduced below in reading order. Original page layout, embedded images and typography are not retained by the text extractor.",
+      "The complete extracted submission text is reproduced below in reading order. Matching passages are color-coded with numbered badges corresponding to the Matched Sources Index.",
       { size: 7.5, color: MUTED },
     );
-  legendRow(ctx, categories);
+  }
+
+  legendRow(ctx, categories, sourceMap);
 
   const text = raw;
   const segments = buildSegments(text, highlights as unknown as Highlight[]);
@@ -448,29 +718,108 @@ function highlightedBody(ctx: Ctx, input: ReportInput, categories: string[]) {
   const lineH = 4.4;
   const setBody = () => doc.setFont("helvetica", "normal").setFontSize(8);
   setBody();
+
   let x = M;
-  ensure(ctx, 12);
+  let paragraphCounter = 1;
+  let lastHighlighted = false;
+  let lastHighlightBadge = "";
+
+  ensure(ctx, 14);
 
   for (const seg of segments) {
+    const isHl = Boolean(seg.highlight);
+    let palette: SourcePaletteColor = SOURCE_PALETTE[0]!;
+    let badgeLabel = "";
+
+    if (seg.highlight) {
+      if (seg.highlight.category === "plagiarism") {
+        const srcItem = resolveHighlightSource(seg.highlight, sourceMap);
+        badgeLabel = String(srcItem?.index ?? 1);
+        palette = srcItem?.palette ?? SOURCE_PALETTE[0]!;
+      } else {
+        const cfg = CATEGORY_CONFIG[seg.highlight.category] ?? CATEGORY_CONFIG.plagiarism!;
+        badgeLabel = cfg.badge;
+        palette = cfg.palette;
+      }
+    }
+
     const safeSegmentText = sanitizePdfText(seg.text);
-    const tokens = safeSegmentText.split(/(\s+)/).filter((t) => t !== "");
-    for (const tk of tokens) {
-      if (/^\s+$/.test(tk)) {
-        const lineBreaks = (tk.match(/\n/g) ?? []).length;
-        if (lineBreaks > 0) {
-          for (let line = 0; line < lineBreaks; line++) {
-            x = M;
-            ctx.y += lineH;
-            if (ctx.y > H - 24) {
-              newPage(ctx);
-              setBody();
-            }
-          }
-        } else if (x > M) {
-          x += doc.getTextWidth(tk);
+    // Split into tokens while keeping whitespace and newlines
+    const tokens = safeSegmentText.split(/(\r?\n\r?\n|\r?\n|\s+)/).filter((t) => t !== "");
+
+    // If this segment is highlighted and wasn't highlighted before (or switched to a new source),
+    // we place an inline badge indicator!
+    const isNewHighlight = isHl && (!lastHighlighted || lastHighlightBadge !== badgeLabel);
+    let badgePlaced = false;
+
+    for (let ti = 0; ti < tokens.length; ti++) {
+      const tk = tokens[ti]!;
+
+      // Handle paragraph breaks (\n\n)
+      if (/\n\s*\n/.test(tk)) {
+        paragraphCounter++;
+        x = M;
+        ctx.y += lineH + 3.2; // Clean paragraph spacing
+        if (ctx.y > H - 24) {
+          newPage(ctx);
+          setBody();
         }
         continue;
       }
+
+      // Handle single newline (\n)
+      if (/\n/.test(tk)) {
+        x = M;
+        ctx.y += lineH;
+        if (ctx.y > H - 24) {
+          newPage(ctx);
+          setBody();
+        }
+        continue;
+      }
+
+      // Handle horizontal spaces
+      if (/^\s+$/.test(tk)) {
+        if (x > M) {
+          x += doc.getTextWidth(" ");
+        }
+        continue;
+      }
+
+      // If we need to place the badge at the start of this highlighted word sequence
+      if (isNewHighlight && !badgePlaced) {
+        doc.setFont("helvetica", "bold").setFontSize(6.5);
+        const badgeStr = `[${badgeLabel}]`;
+        const badgeW = doc.getTextWidth(badgeStr) + 1.8;
+        if (x + badgeW > W - M) {
+          x = M;
+          ctx.y += lineH;
+          if (ctx.y > H - 24) {
+            newPage(ctx);
+            setBody();
+          }
+        }
+        // Draw badge background & text
+        doc.setFillColor(...palette.badgeBg);
+        doc.roundedRect(x - 0.2, ctx.y - 2.8, badgeW, 3.8, 0.8, 0.8, "F");
+        doc.setTextColor(...palette.badgeText);
+        doc.text(badgeStr, x + 0.9, ctx.y);
+        x += badgeW + 1.2;
+        badgePlaced = true;
+        setBody();
+
+        // Record location for the source index cross-reference!
+        locations.push({
+          sourceIndex: Number(badgeLabel) || 0,
+          badgeLabel,
+          page: ctx.page,
+          paragraph: paragraphCounter,
+          textSnippet: safeSegmentText.slice(0, 180),
+        });
+      }
+
+      // Measure word width
+      setBody();
       const w = doc.getTextWidth(tk);
       if (x + w > W - M) {
         x = M;
@@ -480,112 +829,241 @@ function highlightedBody(ctx: Ctx, input: ReportInput, categories: string[]) {
           setBody();
         }
       }
-      if (seg.highlight) {
-        doc.setFillColor(...(CATEGORY_FILL[String(seg.highlight.category)] ?? [235, 235, 235]));
-        doc.rect(x - 0.4, ctx.y - 3, w + 0.8, 4.2, "F");
+
+      if (isHl) {
+        // Draw background highlight box
+        doc.setFillColor(...palette.highlightFill);
+        doc.rect(x - 0.3, ctx.y - 3.1, w + 0.6, 4.2, "F");
+        // Draw bottom accent line
+        doc.setDrawColor(...palette.primary);
+        doc.setLineWidth(0.3);
+        doc.line(x - 0.3, ctx.y + 1.1, x + w + 0.3, ctx.y + 1.1);
       }
-      doc.setTextColor(35, 45, 60);
+
+      doc.setTextColor(30, 41, 59);
       doc.text(tk, x, ctx.y);
       x += w;
     }
+
+    lastHighlighted = isHl;
+    lastHighlightBadge = badgeLabel;
   }
-  ctx.y += lineH + 4;
+
+  ctx.y += lineH + 5;
 }
 
-function issuesSection(ctx: Ctx, input: ReportInput, categories?: string[]) {
-  const all = input.results.issues ?? [];
-  const issues = categories
-    ? all.filter((i) => categories.some((c) => i.category?.toLowerCase().includes(c.toLowerCase())))
-    : all;
-  sectionTitle(ctx, "Review Notes & Action Log");
-  if (issues.length === 0) {
+function matchedSourcesIndexSection(
+  ctx: Ctx,
+  input: ReportInput,
+  sourceMap: SourceIndexMap,
+  locations: HighlightLocation[],
+) {
+  const { doc } = ctx;
+  sectionTitle(ctx, "Matched Sources & In-Text Evidence Index");
+
+  paragraph(
+    ctx,
+    "Index of retrieved external sources matching passages in this submission. For each source, this index cross-references where the match occurs in the document and from where the external evidence originated.",
+    { size: 8, color: MUTED },
+  );
+
+  if (sourceMap.matches.length === 0) {
     paragraph(
       ctx,
-      "No issues were returned by the enabled checks. This does not establish originality or error-free writing.",
+      "No source matches meeting the minimum eight-consecutive-word rule were identified in the queried scholarly and web repositories.",
     );
     return;
   }
-  const bySeverity = issues.reduce<Record<string, number>>((acc, issue) => {
-    const severity = (issue.severity ?? "low").toLowerCase();
-    acc[severity] = (acc[severity] ?? 0) + 1;
-    return acc;
-  }, {});
-  paragraph(
-    ctx,
-    `${issues.length} issue(s) were returned: ${bySeverity.high ?? 0} high, ${bySeverity.medium ?? 0} medium, and ${bySeverity.low ?? 0} low severity.`,
-    { size: 8, color: MUTED },
-  );
-  table(
-    ctx,
-    [
-      { header: "#", width: 8 },
-      { header: "Category", width: 26 },
-      { header: "Sev.", width: 16 },
-      { header: "Issue Title", width: 50 },
-      { header: "Detail / Excerpt", width: 66 },
-    ],
-    issues.map((i, n) => [
-      String(n + 1),
-      i.category ?? "—",
-      (i.severity ?? "low").toUpperCase(),
-      i.title ?? "—",
-      [i.detail, i.excerpt ? `“${i.excerpt}”` : ""].filter(Boolean).join(" "),
-    ]),
-  );
+
+  for (const match of sourceMap.matches) {
+    ensure(ctx, 42);
+
+    // Source Card container
+    const cardY = ctx.y;
+    const cardW = W - 2 * M;
+
+    // Header bar with badge and title
+    doc.setFillColor(...match.palette.highlightFill);
+    doc.rect(M, cardY, cardW, 8.5, "F");
+    doc.setDrawColor(...match.palette.primary);
+    doc.setLineWidth(0.8);
+    doc.line(M, cardY, M, cardY + 8.5);
+
+    // Badge
+    doc.setFillColor(...match.palette.badgeBg);
+    doc.roundedRect(M + 2.5, cardY + 1.8, 6.5, 5, 0.8, 0.8, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold").setFontSize(7.5);
+    doc.text(String(match.index), M + 5.75, cardY + 5.3, { align: "center" });
+
+    // Source Title
+    doc.setTextColor(...NAVY);
+    doc.setFont("helvetica", "bold").setFontSize(8.5);
+    const titleText = sanitizePdfText(match.source);
+    const maxTitleW = cardW - 60;
+    const truncatedTitle = doc.splitTextToSize(titleText, maxTitleW)[0] ?? titleText;
+    doc.text(truncatedTitle, M + 11.5, cardY + 5.3);
+
+    // Overlap % & words (right aligned)
+    doc.setTextColor(...match.palette.primary);
+    doc.setFont("helvetica", "bold").setFontSize(8);
+    const statsText = `${match.similarity.toFixed(1)}% overlap · ${Number(match.matched_words ?? 0).toLocaleString()} words`;
+    doc.text(statsText, W - M - 3, cardY + 5.3, { align: "right" });
+
+    ctx.y = cardY + 11.5;
+
+    // "From where it is" metadata row
+    doc
+      .setFont("helvetica", "bold")
+      .setFontSize(7.5)
+      .setTextColor(...NAVY);
+    doc.text("From where it is:", M + 3, ctx.y);
+    doc.setFont("helvetica", "normal").setFontSize(7.5).setTextColor(60, 70, 85);
+    const providerStr =
+      [match.provider, match.domain || match.type].filter(Boolean).join(" · ") ||
+      "Academic Web Corpus";
+    doc.text(sanitizePdfText(providerStr), M + 30, ctx.y);
+    ctx.y += 4;
+
+    if (match.url) {
+      doc
+        .setFont("helvetica", "bold")
+        .setFontSize(7.5)
+        .setTextColor(...NAVY);
+      doc.text("Source URL:", M + 3, ctx.y);
+      doc
+        .setFont("helvetica", "normal")
+        .setFontSize(7.5)
+        .setTextColor(...ACCENT);
+      const urlText = match.url.length > 80 ? match.url.slice(0, 80) + "..." : match.url;
+      doc.text(urlText, M + 30, ctx.y);
+      if (typeof doc.link === "function") {
+        doc.link(M + 30, ctx.y - 3, Math.min(cardW - 30, doc.getTextWidth(urlText)), 4, {
+          url: match.url,
+        });
+      }
+      ctx.y += 4.5;
+    }
+
+    // "Where it is used" location row
+    const locs = locations.filter((l) => l.sourceIndex === match.index);
+    const pageList = [...new Set(locs.map((l) => l.page))];
+    const paraList = [...new Set(locs.map((l) => l.paragraph))];
+    const locString =
+      pageList.length > 0
+        ? `Report Page${pageList.length > 1 ? "s " + pageList.join(", ") : " " + pageList[0]}${paraList.length > 0 ? " · Paragraph " + (paraList.length > 3 ? paraList.slice(0, 3).join(", ") + "..." : paraList.join(", ")) : ""}`
+        : "Submission Document";
+
+    doc
+      .setFont("helvetica", "bold")
+      .setFontSize(7.5)
+      .setTextColor(...NAVY);
+    doc.text("Where it is used:", M + 3, ctx.y);
+    doc
+      .setFont("helvetica", "bold")
+      .setFontSize(7.5)
+      .setTextColor(...match.palette.primary);
+    doc.text(locString, M + 30, ctx.y);
+    ctx.y += 5.5;
+
+    // Verbatim excerpt comparison
+    const subSnippet = match.snippet || locs[0]?.textSnippet;
+    if (subSnippet) {
+      ensure(ctx, 16);
+      doc.setFillColor(250, 250, 252);
+      doc.setDrawColor(...LINE);
+      doc.setLineWidth(0.2);
+      const safeSub = sanitizePdfText(subSnippet);
+      const subLines = doc.splitTextToSize(
+        `Submission excerpt: "${safeSub}"`,
+        cardW - 8,
+      ) as string[];
+      const boxH = subLines.length * 3.5 + 4;
+      doc.roundedRect(M + 2, ctx.y, cardW - 4, boxH, 1, 1, "FD");
+      doc.setDrawColor(...match.palette.primary);
+      doc.setLineWidth(0.6);
+      doc.line(M + 2, ctx.y, M + 2, ctx.y + boxH);
+
+      doc.setFont("helvetica", "normal").setFontSize(7.2).setTextColor(45, 55, 72);
+      subLines.forEach((l, idx) => {
+        doc.text(l, M + 5, ctx.y + 3.2 + idx * 3.5);
+      });
+      ctx.y += boxH + 3;
+    }
+
+    if (match.matched_snippet) {
+      ensure(ctx, 16);
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(...LINE);
+      doc.setLineWidth(0.2);
+      const safeSrc = sanitizePdfText(match.matched_snippet);
+      const srcLines = doc.splitTextToSize(`Source verbatim: "${safeSrc}"`, cardW - 8) as string[];
+      const boxH = srcLines.length * 3.5 + 4;
+      doc.roundedRect(M + 2, ctx.y, cardW - 4, boxH, 1, 1, "FD");
+      doc.setDrawColor(100, 116, 139);
+      doc.setLineWidth(0.6);
+      doc.line(M + 2, ctx.y, M + 2, ctx.y + boxH);
+
+      doc.setFont("helvetica", "normal").setFontSize(7.2).setTextColor(71, 85, 105);
+      srcLines.forEach((l, idx) => {
+        doc.text(l, M + 5, ctx.y + 3.2 + idx * 3.5);
+      });
+      ctx.y += boxH + 4;
+    }
+
+    doc.setDrawColor(...LINE);
+    doc.setLineWidth(0.3);
+    doc.line(M, ctx.y, W - M, ctx.y);
+    ctx.y += 6;
+  }
 }
 
-/* ------------------------------------------------------------- report body */
-
-const KIND_TITLE: Record<ReportKind, string> = {
-  similarity: "Document Similarity Report",
-  ai: "Experimental Writing-pattern Review",
-  grammar: "Grammar & Academic Language Report",
-  citation: "Citation Verification Report",
-  full: "Document Review Report",
-};
-
-function similaritySection(ctx: Ctx, input: ReportInput) {
+function similaritySection(ctx: Ctx, input: ReportInput, sourceMap: SourceIndexMap) {
   const plagiarism = input.results.plagiarism ?? {};
-  const matches = plagiarism.matches ?? [];
-  const coverage = plagiarism.source_coverage;
-  sectionTitle(ctx, "Similarity Overview & Source Coverage");
+  const matches = sourceMap.matches;
+  sectionTitle(ctx, "Similarity Overview & Matched Sources Summary");
   const eligible = Number(plagiarism.eligible_words ?? input.results.meta?.words ?? 0);
   const matched = Number(plagiarism.matched_words ?? 0);
   paragraph(
     ctx,
-    `Observed similarity: ${Number(input.similarity ?? 0)}% of the compared text (${matched.toLocaleString()} of ${eligible.toLocaleString()} words). This is a text-overlap measure, not a plagiarism verdict.`,
+    `Observed similarity: ${Number(input.similarity ?? 0)}% of the compared text (${matched.toLocaleString()} of ${eligible.toLocaleString()} words). This is a text-overlap measure, not an institutional plagiarism verdict.`,
   );
   paragraph(
     ctx,
-    `${matches.length} source record(s) contained at least one exact passage match. Source percentages can overlap when multiple records contain the same passage.`,
+    `${matches.length} external source record(s) contained verbatim passage matches. In-text numbered badges correspond to each source in the index below.`,
     { size: 8, color: MUTED },
   );
-  sectionTitle(ctx, "Matched Sources & Verbatim Evidence");
-  if (matches.length === 0)
+
+  sectionTitle(ctx, "Source Overlap Overview Table");
+  if (matches.length === 0) {
     paragraph(
       ctx,
       "No exact source passages meeting the minimum eight-consecutive-word rule were found in the retrieved source set. This does not establish that the paper is original.",
     );
-  else
+  } else {
     table(
       ctx,
       [
         { header: "#", width: 7 },
-        { header: "Source / Domain", width: 42 },
-        { header: "Submission passage", width: 48 },
-        { header: "Source passage", width: 48 },
+        { header: "Source / Domain", width: 50 },
+        { header: "Matched Database / URL", width: 52 },
         { header: "Words", width: 15, align: "right" },
-        { header: "Doc %", width: 15, align: "right" },
+        { header: "Doc %", width: 14, align: "right" },
       ],
-      matches.map((match, index) => [
-        String(index + 1),
-        [match.source ?? "Source not identified", match.domain ?? ""].filter(Boolean).join(" · "),
-        match.snippet ?? "—",
-        match.matched_snippet ?? "—",
+      matches.map((match) => [
+        String(match.index),
+        [match.source, match.domain ? `(${match.domain})` : ""].filter(Boolean).join(" "),
+        match.url || match.provider || "Academic Web Corpus",
         Number(match.matched_words ?? 0).toLocaleString(),
         `${Number(match.similarity ?? 0).toFixed(1)}%`,
       ]),
     );
+  }
+}
+
+function limitationsSection(ctx: Ctx, input: ReportInput) {
+  const coverage = input.results.plagiarism?.source_coverage;
+  const matches = input.results.plagiarism?.matches ?? [];
   sectionTitle(ctx, "Comparison Scope & Limitations");
   const providers = coverage?.providers?.length
     ? coverage.providers.join(", ")
@@ -697,6 +1175,48 @@ function citationSection(ctx: Ctx, input: ReportInput) {
     );
 }
 
+function issuesSection(ctx: Ctx, input: ReportInput, categories?: string[]) {
+  const all = input.results.issues ?? [];
+  const issues = categories
+    ? all.filter((i) => categories.some((c) => i.category?.toLowerCase().includes(c.toLowerCase())))
+    : all;
+  sectionTitle(ctx, "Review Notes & Action Log");
+  if (issues.length === 0) {
+    paragraph(
+      ctx,
+      "No issues were returned by the enabled checks. This does not establish originality or error-free writing.",
+    );
+    return;
+  }
+  const bySeverity = issues.reduce<Record<string, number>>((acc, issue) => {
+    const severity = (issue.severity ?? "low").toLowerCase();
+    acc[severity] = (acc[severity] ?? 0) + 1;
+    return acc;
+  }, {});
+  paragraph(
+    ctx,
+    `${issues.length} issue(s) were returned: ${bySeverity.high ?? 0} high, ${bySeverity.medium ?? 0} medium, and ${bySeverity.low ?? 0} low severity.`,
+    { size: 8, color: MUTED },
+  );
+  table(
+    ctx,
+    [
+      { header: "#", width: 8 },
+      { header: "Category", width: 26 },
+      { header: "Sev.", width: 16 },
+      { header: "Issue Title", width: 50 },
+      { header: "Detail / Excerpt", width: 66 },
+    ],
+    issues.map((i, n) => [
+      String(n + 1),
+      i.category ?? "—",
+      (i.severity ?? "low").toUpperCase(),
+      i.title ?? "—",
+      [i.detail, i.excerpt ? `“${i.excerpt}”` : ""].filter(Boolean).join(" "),
+    ]),
+  );
+}
+
 function recommendations(input: ReportInput): Array<[string, string, string]> {
   const actions: Array<[string, string, string]> = [];
   const matches = input.results.plagiarism?.matches ?? [];
@@ -737,10 +1257,22 @@ function recommendations(input: ReportInput): Array<[string, string, string]> {
 
 /* ------------------------------------------------------------------ public */
 
+const KIND_TITLE: Record<ReportKind, string> = {
+  similarity: "Document Similarity Report",
+  ai: "Experimental Writing-pattern Review",
+  grammar: "Grammar & Academic Language Report",
+  citation: "Citation Verification Report",
+  full: "Document Review Report",
+};
+
 export function buildReport(kind: ReportKind, input: ReportInput): jsPDF {
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const ctx: Ctx = { doc, y: 0, title: KIND_TITLE[kind], input, page: 1 };
   header(ctx);
+
+  // Initialize source index map and highlight location tracker
+  const sourceMap = buildSourceIndexMap(input);
+  const locations: HighlightLocation[] = [];
 
   // Document metadata block
   sectionTitle(ctx, "Submission & Audit Record");
@@ -748,21 +1280,23 @@ export function buildReport(kind: ReportKind, input: ReportInput): jsPDF {
 
   // Specialized sections and highlighted issues based on report type
   if (kind === "similarity") {
-    similaritySection(ctx, input);
+    similaritySection(ctx, input, sourceMap);
     compositionSection(ctx, input);
-    highlightedBody(ctx, input, ["plagiarism"]);
+    highlightedBody(ctx, input, ["plagiarism"], sourceMap, locations);
+    matchedSourcesIndexSection(ctx, input, sourceMap, locations);
+    limitationsSection(ctx, input);
     issuesSection(ctx, input, ["plagiarism"]);
   }
 
   if (kind === "ai") {
     aiSection(ctx, input);
-    highlightedBody(ctx, input, ["ai"]);
+    highlightedBody(ctx, input, ["ai"], sourceMap, locations);
     issuesSection(ctx, input, ["ai"]);
   }
 
   if (kind === "grammar") {
     grammarSection(ctx, input);
-    highlightedBody(ctx, input, ["grammar"]);
+    highlightedBody(ctx, input, ["grammar"], sourceMap, locations);
     issuesSection(ctx, input, ["grammar"]);
   }
 
@@ -773,11 +1307,13 @@ export function buildReport(kind: ReportKind, input: ReportInput): jsPDF {
 
   if (kind === "full") {
     compositionSection(ctx, input);
-    similaritySection(ctx, input);
+    similaritySection(ctx, input, sourceMap);
     aiSection(ctx, input);
     grammarSection(ctx, input);
     citationSection(ctx, input);
-    highlightedBody(ctx, input, ["plagiarism", "ai", "grammar"]);
+    highlightedBody(ctx, input, ["plagiarism", "ai", "grammar"], sourceMap, locations);
+    matchedSourcesIndexSection(ctx, input, sourceMap, locations);
+    limitationsSection(ctx, input);
     issuesSection(ctx, input);
   }
 
