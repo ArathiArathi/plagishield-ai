@@ -10,7 +10,7 @@ begin
       and tablename = 'analyses'
   ) then
     alter publication supabase_realtime add table public.analyses;
-  end;
+  end if;
 end;
 $$;
 
@@ -24,6 +24,6 @@ begin
       and tablename = 'documents'
   ) then
     alter publication supabase_realtime add table public.documents;
-  end;
+  end if;
 end;
 $$;

@@ -20,6 +20,17 @@ test("user auth middleware accepts only publishable credentials and bearer token
   assert.doesNotMatch(source, /SUPABASE_SERVICE_ROLE_KEY/);
 });
 
+test("realtime publication migration closes each PL/pgSQL conditional correctly", async () => {
+  const migration = await read(
+    "../supabase/migrations/20261129184222_enable_workspace_realtime.sql",
+  );
+  const blocks = [...migration.matchAll(/do\s+\$\$([\s\S]*?)\$\$;/gi)];
+  assert.equal(blocks.length, 2);
+  for (const [, body] of blocks) {
+    assert.match(body, /if not exists[\s\S]*?\)\s*then[\s\S]*?end if;\s*end;/i);
+  }
+});
+
 test("analysis queue claims pending jobs atomically and recovers abandoned work", async () => {
   const source = await read("../src/lib/analysis.functions.ts");
   const queue = source.slice(source.indexOf("async function processNextAnalysis"), source.indexOf("/** Called by the authenticated-secret cron endpoint"));
