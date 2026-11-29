@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Sparkles, ExternalLink, ShieldAlert, KeyRound } from "lucide-react";
+import { ShieldAlert, KeyRound } from "lucide-react";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +17,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
 import { useAuth } from "@/hooks/use-auth";
+import { APP_URLS } from "@/lib/app-url";
 
 export const Route = createFileRoute("/login")({
   head: () => ({
@@ -33,7 +34,6 @@ function LoginPage() {
   const { isAuthenticated, loading: authLoading } = useAuth();
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
-  const [demoLoading, setDemoLoading] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [oauthHelpOpen, setOauthHelpOpen] = useState(false);
@@ -48,7 +48,7 @@ function LoginPage() {
     setGoogleLoading(true);
     try {
       const res = await lovable.auth.signInWithOAuth("google", {
-        redirect_uri: `${window.location.origin}/auth/callback`,
+        redirect_uri: APP_URLS.authCallback,
       });
 
       if (res.error) {
@@ -78,30 +78,6 @@ function LoginPage() {
       toast.error(msg);
     } finally {
       setGoogleLoading(false);
-    }
-  };
-
-  const handleDemoLogin = async () => {
-    setDemoLoading(true);
-    setEmail("demo@plagishield.ai");
-    setPassword("DemoPassword123!");
-    try {
-      const { error } = await supabase.auth.signInWithPassword({
-        email: "demo@plagishield.ai",
-        password: "DemoPassword123!",
-      });
-
-      if (error) {
-        toast.error(`Demo sign-in failed: ${error.message}`);
-        return;
-      }
-
-      toast.success("Signed in with Demo Account");
-      navigate({ to: "/dashboard" });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Demo sign-in failed");
-    } finally {
-      setDemoLoading(false);
     }
   };
 
@@ -143,7 +119,7 @@ function LoginPage() {
   return (
     <AuthShell
       title="Sign in to your workspace"
-      subtitle="Welcome back. Enter your credentials or use 1-click access."
+      subtitle="Welcome back. Sign in with your account credentials or Google."
       footer={
         <>
           Don't have an account?{" "}
@@ -160,7 +136,7 @@ function LoginPage() {
           variant="outline"
           className="w-full relative"
           onClick={handleGoogle}
-          disabled={googleLoading || demoLoading || loading}
+          disabled={googleLoading || loading}
         >
           <svg viewBox="0 0 24 24" className="mr-2 h-4 w-4">
             <path
@@ -181,18 +157,6 @@ function LoginPage() {
             />
           </svg>
           {googleLoading ? "Connecting to Google..." : "Continue with Google"}
-        </Button>
-
-        {/* 1-Click Demo Account Sign-in */}
-        <Button
-          type="button"
-          variant="secondary"
-          className="w-full bg-secondary/80 hover:bg-secondary text-foreground text-xs font-medium border border-border"
-          onClick={handleDemoLogin}
-          disabled={loading || demoLoading || googleLoading}
-        >
-          <Sparkles className="mr-2 h-3.5 w-3.5 text-primary" />
-          {demoLoading ? "Accessing Demo..." : "1-Click Instant Demo Login (demo@plagishield.ai)"}
         </Button>
 
         <div className="relative">
@@ -232,7 +196,7 @@ function LoginPage() {
             />
           </div>
 
-          <Button type="submit" className="w-full" disabled={loading || demoLoading}>
+          <Button type="submit" className="w-full" disabled={loading}>
             {loading ? "Signing in…" : "Sign in"}
           </Button>
         </form>
@@ -245,71 +209,34 @@ function LoginPage() {
             <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-amber-500/10 text-amber-400">
               <ShieldAlert className="h-5 w-5" />
             </div>
-            <DialogTitle className="text-center text-lg">
-              Google OAuth Setup in Supabase
-            </DialogTitle>
+            <DialogTitle className="text-center text-lg">Google sign-in needs setup</DialogTitle>
             <DialogDescription className="text-center text-xs text-muted-foreground">
-              Google provider is not yet activated on this Supabase project (
-              <code className="text-primary font-mono">efqiekytujylkcnlxnod</code>).
+              Google OAuth is unavailable or has not been enabled in the Supabase project used by this deployment.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3 text-xs text-muted-foreground">
             <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-2">
-              <p className="font-semibold text-foreground text-xs">To enable Google OAuth:</p>
+              <p className="font-semibold text-foreground">Supabase configuration</p>
               <ol className="list-decimal list-inside space-y-1.5">
-                <li>
-                  Open your <strong className="text-foreground">Supabase Dashboard</strong> →{" "}
-                  <strong>Authentication</strong> → <strong>Providers</strong>.
-                </li>
-                <li>
-                  Find <strong className="text-foreground">Google</strong> and toggle it{" "}
-                  <span className="text-emerald-400 font-semibold">Enabled</span>.
-                </li>
-                <li>
-                  Paste your Google Cloud <strong className="text-foreground">Client ID</strong> and{" "}
-                  <strong className="text-foreground">Client Secret</strong>.
-                </li>
-                <li>
-                  Add redirect callback URL:
-                  <div className="mt-1 rounded bg-background p-1.5 font-mono text-[11px] text-foreground select-all break-all">
-                    https://efqiekytujylkcnlxnod.supabase.co/auth/v1/callback
-                  </div>
-                </li>
+                <li>Open the Supabase project connected to this application.</li>
+                <li>Go to Authentication → Providers → Google and enable the provider.</li>
+                <li>Add your Google OAuth Client ID and Client Secret.</li>
+                <li>Copy the Supabase Auth callback URL shown in that provider's settings into Google Cloud's authorized redirect URIs. Do not substitute the app callback here.</li>
+                <li>In Authentication → URL Configuration, set the Site URL to <code>https://plagishieldai.vercel.app</code> and allow <code>https://plagishieldai.vercel.app/auth/callback</code>.</li>
               </ol>
             </div>
-
+            <p>
+              Email and password sign-in remain available. The Google provider's Supabase callback and PlagiShield's application callback are different URLs and both must be configured in their respective dashboards.
+            </p>
             <div className="flex flex-col gap-2 pt-2">
-              <Button
-                variant="default"
-                className="w-full text-xs"
-                onClick={() => {
-                  setOauthHelpOpen(false);
-                  handleDemoLogin();
-                }}
-              >
-                <Sparkles className="mr-1.5 h-3.5 w-3.5" />
-                Sign in with 1-Click Demo Account Instead
-              </Button>
-
               <Button variant="outline" className="w-full text-xs" asChild>
-                <a
-                  href="https://supabase.com/dashboard/project/efqiekytujylkcnlxnod/auth/providers"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center justify-center gap-1.5"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  Open Supabase Providers Settings
+                <a href="https://supabase.com/dashboard" target="_blank" rel="noopener noreferrer">
+                  Open Supabase Dashboard
                 </a>
               </Button>
-
-              <Button
-                variant="ghost"
-                className="w-full text-xs text-muted-foreground"
-                onClick={() => setOauthHelpOpen(false)}
-              >
-                Close & Use Email Sign-in
+              <Button variant="ghost" className="w-full text-xs text-muted-foreground" onClick={() => setOauthHelpOpen(false)}>
+                Close & use email sign-in
               </Button>
             </div>
           </div>

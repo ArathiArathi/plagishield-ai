@@ -35,10 +35,10 @@ export type DocumentRow = {
 };
 
 let activeChannel: ReturnType<typeof supabase.channel> | null = null;
-const activeClients = new Set<ReturnType<typeof useQueryClient>>();
+const activeClients = new Map<ReturnType<typeof useQueryClient>, number>();
 
 function attachRealtimeListener(queryClient: ReturnType<typeof useQueryClient>) {
-  activeClients.add(queryClient);
+  activeClients.set(queryClient, (activeClients.get(queryClient) ?? 0) + 1);
 
   if (!activeChannel) {
     activeChannel = supabase
@@ -46,7 +46,7 @@ function attachRealtimeListener(queryClient: ReturnType<typeof useQueryClient>) 
       .on("postgres_changes", { event: "*", schema: "public", table: "analyses" }, async () => {
         await secureUserCache.invalidateByTag("analyses");
         await secureUserCache.invalidateByTag("workspace");
-        activeClients.forEach((qc) => {
+        activeClients.forEach((_count, qc) => {
           qc.invalidateQueries({ queryKey: ["workspace-data"] });
           qc.invalidateQueries({ queryKey: ["analyses-latest"] });
         });
@@ -54,7 +54,7 @@ function attachRealtimeListener(queryClient: ReturnType<typeof useQueryClient>) 
       .on("postgres_changes", { event: "*", schema: "public", table: "documents" }, async () => {
         await secureUserCache.invalidateByTag("documents");
         await secureUserCache.invalidateByTag("workspace");
-        activeClients.forEach((qc) => {
+        activeClients.forEach((_count, qc) => {
           qc.invalidateQueries({ queryKey: ["workspace-data"] });
           qc.invalidateQueries({ queryKey: ["documents"] });
         });
@@ -67,7 +67,9 @@ function attachRealtimeListener(queryClient: ReturnType<typeof useQueryClient>) 
   }
 
   return () => {
-    activeClients.delete(queryClient);
+    const subscribers = (activeClients.get(queryClient) ?? 1) - 1;
+    if (subscribers > 0) activeClients.set(queryClient, subscribers);
+    else activeClients.delete(queryClient);
     if (activeClients.size === 0 && activeChannel) {
       supabase.removeChannel(activeChannel);
       activeChannel = null;
@@ -99,7 +101,8 @@ export function useWorkspaceData() {
     },
     queryFn: async () => {
       const session = (await supabase.auth.getSession()).data.session;
-      const userId = session?.user?.id ?? "global";
+      const userId = session?.user?.id;
+      if (!userId) throw new Error("Your session expired. Please sign in again.");
 
       const [docsRes, analysesRes] = await Promise.all([
         supabase

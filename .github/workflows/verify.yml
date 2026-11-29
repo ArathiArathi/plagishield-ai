@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "fix/**"
+      - main
   pull_request:
     branches:
       - main
@@ -31,8 +32,11 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Install dependencies and reconcile the stale lockfile
-        run: npm install --no-audit --no-fund
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Audit all dependencies
+        run: npm audit --audit-level=moderate
 
       - name: Run ESLint
         run: npm run lint
@@ -40,5 +44,16 @@ jobs:
       - name: Test similarity matching and exclusions
         run: npm run test:matcher
 
+      - name: Verify application integration contracts
+        run: npm run test:integrations
+
+      - name: Type-check application
+        run: npm run typecheck
+
       - name: Build production application
         run: npm run build
+
+      - name: Verify Vercel SSR deployment output
+        run: |
+          VERCEL=1 npm run build
+          test -f .vercel/output/config.json

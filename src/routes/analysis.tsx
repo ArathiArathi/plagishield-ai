@@ -217,19 +217,8 @@ function AnalysisPage() {
         targetAnalysisId = newAnalysis.id;
       }
 
-      // Immediately mark as processing in DB & invalidate cache so UI updates to Processing instantly!
-      await supabase
-        .from("analyses")
-        .update({
-          status: "processing",
-          results: { stage: "extracting", stage_pct: 15 },
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", targetAnalysisId);
-
-      await secureUserCache.invalidateByTag("analyses");
-      await secureUserCache.invalidateByTag("workspace");
-      queryClient.invalidateQueries({ queryKey: ["workspace-data"] });
+      // Let the server-side worker own the status transition. Updating the row
+      // here races with ownership checks and can leave a job stuck as processing.
 
       const res = (await runAnalysisFn({
         data: {

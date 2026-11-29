@@ -16,7 +16,6 @@ import {
   Copy,
   Plus,
   Cloud,
-  FolderSync,
   ExternalLink,
   Sparkles,
   CheckCircle,
@@ -28,20 +27,12 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
+import { supabase } from "@/integrations/supabase/client";
 import { Separator } from "@/components/ui/separator";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { useUserProfile } from "@/hooks/use-user-profile";
 import {
   useSubscription,
@@ -91,58 +82,10 @@ function SettingsPage() {
     hitRatio: "0%",
   });
 
-  // Integrations state
-  const defaultIntegrations = {
-    googleDrive: {
-      connected: false,
-      email: "",
-      folder: "My Drive / Research Submissions",
-      autoSync: true,
-    },
-    microsoft365: {
-      connected: false,
-      email: "",
-      autoSync: false,
-    },
-    canvasLms: {
-      connected: false,
-      domain: "",
-      tokenMasked: "",
-    },
-    moodle: {
-      connected: false,
-      siteUrl: "",
-      tokenMasked: "",
-    },
-  };
-
-  const [integrations, setIntegrations] = useState(() => {
-    if (typeof window === "undefined") return defaultIntegrations;
-    try {
-      const saved = localStorage.getItem(`plagishield_integrations_${profile?.id ?? "default"}`);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore
-    }
-    return defaultIntegrations;
-  });
-
-  // Modal states for integrations
-  const [driveModalOpen, setDriveModalOpen] = useState(false);
-  const [driveEmail, setDriveEmail] = useState("");
-  const [driveFolder, setDriveFolder] = useState("My Drive / Research Submissions");
-  const [driveAutoSync, setDriveAutoSync] = useState(true);
-
-  const [msModalOpen, setMsModalOpen] = useState(false);
-  const [msEmail, setMsEmail] = useState("");
-
-  const [canvasModalOpen, setCanvasModalOpen] = useState(false);
-  const [canvasDomain, setCanvasDomain] = useState("");
-  const [canvasToken, setCanvasToken] = useState("");
-
-  const [moodleModalOpen, setMoodleModalOpen] = useState(false);
-  const [moodleUrl, setMoodleUrl] = useState("");
-  const [moodleToken, setMoodleToken] = useState("");
+  // Remove legacy local-only integration flags. They never represented authenticated connections.
+  useEffect(() => {
+    if (profile?.id) localStorage.removeItem(`plagishield_integrations_${profile.id}`);
+  }, [profile?.id]);
 
   // Sync profile data into local form once loaded
   useEffect(() => {
@@ -204,6 +147,23 @@ function SettingsPage() {
     secureUserCache.clearAll();
     refreshStats();
     toast.success("Cache memory and encrypted storage flushed successfully");
+  };
+
+  const handleInspectSession = async () => {
+    try {
+      const { data, error } = await supabase.auth.getSession();
+      if (error) throw error;
+      if (!data.session) {
+        toast.error("No active authenticated session was found. Please sign in again.");
+        return;
+      }
+      const expiry = data.session.expires_at
+        ? new Date(data.session.expires_at * 1000).toLocaleString()
+        : "not provided by the authentication server";
+      toast.info(`Authenticated session is active. Expiry: ${expiry}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not inspect the current session.");
+    }
   };
 
   const initials = (fullName.slice(0, 2) || "··").toUpperCase();
@@ -575,10 +535,10 @@ function SettingsPage() {
           <Card className="p-6 space-y-5">
             <Row
               title="Google Single Sign-On (OAuth)"
-              desc="Authenticate securely with your institutional or personal Google account via Supabase Auth."
+              desc="Google sign-in is available only after the provider and redirect URLs are configured in Supabase Auth."
               control={
                 <Badge variant="secondary" className="bg-success/15 text-success border-success/30">
-                  <CheckCircle2 className="mr-1 h-3 w-3" /> Enabled
+                  <CheckCircle2 className="mr-1 h-3 w-3" /> Verify setup
                 </Badge>
               }
             />
@@ -596,7 +556,7 @@ function SettingsPage() {
             <Row
               title="Two-factor authentication"
               desc="Add an extra layer of protection to your credentials."
-              control={<Switch defaultChecked />}
+              control={<Badge variant="outline">Not configured</Badge>}
             />
             <Separator />
             <Row
@@ -606,7 +566,7 @@ function SettingsPage() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => toast.info("Your current session is active and secure.")}
+                  onClick={handleInspectSession}
                 >
                   Inspect Session
                 </Button>
@@ -617,24 +577,16 @@ function SettingsPage() {
 
         {/* Notifications Tab */}
         <TabsContent value="notifications" className="mt-5">
-          <Card className="p-6 space-y-5">
-            <Row
-              title="Email — analysis complete"
-              desc="Get notified when a document finishes processing."
-              control={<Switch defaultChecked />}
-            />
-            <Separator />
-            <Row
-              title="Email — flagged documents"
-              desc="Get notified when similarity exceeds 25%."
-              control={<Switch defaultChecked />}
-            />
-            <Separator />
-            <Row
-              title="Weekly digest"
-              desc="Summary of workspace activity each Monday."
-              control={<Switch />}
-            />
+          <Card className="p-6 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold text-foreground">Email notifications</h3>
+              <Badge variant="outline">Not configured</Badge>
+            </div>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Email delivery is not connected yet. Analysis-complete alerts, flagged-document alerts,
+              and weekly digests are therefore unavailable. No notification preferences are saved
+              until a delivery provider is configured.
+            </p>
           </Card>
         </TabsContent>
 
@@ -646,564 +598,73 @@ function SettingsPage() {
               <div className="flex items-center gap-2">
                 <Cloud className="h-5 w-5 text-primary" />
                 <h3 className="text-base font-semibold text-foreground">
-                  Connected Apps & Integrations
+                  Integration availability
                 </h3>
               </div>
               <p className="text-xs text-muted-foreground mt-1 max-w-xl">
-                Connect external cloud drives and learning management systems to sync documents
-                automatically into PlagiShield.
+                These connectors are shown for planning only. None currently authenticates with an external provider or transfers files.
               </p>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {/* Google Drive */}
-              <div className="flex flex-col justify-between rounded-xl border border-border bg-card p-4 hover:border-border/80 transition-all">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-                        <Cloud className="h-4 w-4" />
+              {[
+                {
+                  name: "Google Drive",
+                  description: "Importing from Drive requires Google OAuth consent and a configured Drive API integration.",
+                  icon: Cloud,
+                },
+                {
+                  name: "Microsoft 365 / OneDrive",
+                  description: "OneDrive file access requires Microsoft OAuth consent and a configured Microsoft Graph integration.",
+                  icon: Cloud,
+                },
+                {
+                  name: "Canvas LMS",
+                  description: "Canvas synchronization requires a server-side API integration and institution-specific credentials.",
+                  icon: ExternalLink,
+                },
+                {
+                  name: "Moodle LMS",
+                  description: "Moodle synchronization requires a server-side Web Services integration and institution-specific credentials.",
+                  icon: ExternalLink,
+                },
+              ].map((integration) => {
+                const Icon = integration.icon;
+                return (
+                  <div
+                    key={integration.name}
+                    className="flex flex-col justify-between rounded-xl border border-border bg-card p-4"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                            <Icon className="h-4 w-4" />
+                          </div>
+                          <span className="font-semibold text-sm text-foreground">
+                            {integration.name}
+                          </span>
+                        </div>
+                        <Badge variant="outline" className="shrink-0 text-[10px]">
+                          Not configured
+                        </Badge>
                       </div>
-                      <span className="font-semibold text-sm text-foreground">Google Drive</span>
+                      <p className="text-xs leading-relaxed text-muted-foreground">
+                        {integration.description}
+                      </p>
                     </div>
-                    {integrations.googleDrive.connected ? (
-                      <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 text-[10px]">
-                        Connected
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline" className="text-muted-foreground text-[10px]">
-                        Not connected
-                      </Badge>
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {integrations.googleDrive.connected
-                      ? `Syncing from "${integrations.googleDrive.folder}" (${integrations.googleDrive.email})`
-                      : "Directly import research documents and student papers from your Google Drive."}
-                  </p>
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-border/50 flex items-center justify-between gap-2">
-                  {integrations.googleDrive.connected ? (
-                    <>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-8 text-xs gap-1.5"
-                        onClick={() => {
-                          toast.success("Sync complete: Google Drive folders are up-to-date.");
-                        }}
-                      >
-                        <FolderSync className="h-3.5 w-3.5 text-primary" />
-                        Sync now
+                    <div className="mt-4 border-t border-border/50 pt-3">
+                      <Button variant="outline" size="sm" className="w-full text-xs" disabled>
+                        Integration unavailable
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-8 text-xs text-muted-foreground hover:text-destructive"
-                        onClick={() => {
-                          const updated = {
-                            ...integrations,
-                            googleDrive: {
-                              ...integrations.googleDrive,
-                              connected: false,
-                              email: "",
-                            },
-                          };
-                          setIntegrations(updated);
-                          localStorage.setItem(
-                            `plagishield_integrations_${profile?.id ?? "default"}`,
-                            JSON.stringify(updated),
-                          );
-                          toast.info("Google Drive disconnected.");
-                        }}
-                      >
-                        Disconnect
-                      </Button>
-                    </>
-                  ) : (
-                    <Button
-                      variant="default"
-                      size="sm"
-                      className="w-full h-8 text-xs gap-1.5"
-                      onClick={() => {
-                        setDriveEmail(profile?.email || "academic.user@gmail.com");
-                        setDriveModalOpen(true);
-                      }}
-                    >
-                      Connect Google Drive
-                    </Button>
-                  )}
-                </div>
-              </div>
-
-              {/* Microsoft 365 / OneDrive */}
-              <div className="flex flex-col justify-between rounded-xl border border-border bg-card p-4 hover:border-border/80 transition-all">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-500/15 text-blue-600 dark:text-blue-400">
-                        <Cloud className="h-4 w-4" />
-                      </div>
-                      <span className="font-semibold text-sm text-foreground">Microsoft 365</span>
                     </div>
-                    {integrations.microsoft365.connected ? (
-                      <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 text-[10px]">
-                        Connected
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline" className="text-muted-foreground text-[10px]">
-                        Not connected
-                      </Badge>
-                    )}
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    {integrations.microsoft365.connected
-                      ? `Connected to OneDrive (${integrations.microsoft365.email})`
-                      : "Sync Word (.docx) documents and presentations directly from OneDrive."}
-                  </p>
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-border/50 flex items-center justify-between gap-2">
-                  {integrations.microsoft365.connected ? (
-                    <>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-8 text-xs gap-1.5"
-                        onClick={() => {
-                          toast.success("OneDrive folder refreshed.");
-                        }}
-                      >
-                        <FolderSync className="h-3.5 w-3.5 text-primary" />
-                        Sync now
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-8 text-xs text-muted-foreground hover:text-destructive"
-                        onClick={() => {
-                          const updated = {
-                            ...integrations,
-                            microsoft365: {
-                              ...integrations.microsoft365,
-                              connected: false,
-                              email: "",
-                            },
-                          };
-                          setIntegrations(updated);
-                          localStorage.setItem(
-                            `plagishield_integrations_${profile?.id ?? "default"}`,
-                            JSON.stringify(updated),
-                          );
-                          toast.info("Microsoft 365 disconnected.");
-                        }}
-                      >
-                        Disconnect
-                      </Button>
-                    </>
-                  ) : (
-                    <Button
-                      variant="default"
-                      size="sm"
-                      className="w-full h-8 text-xs gap-1.5"
-                      onClick={() => {
-                        setMsEmail(profile?.email || "researcher@outlook.com");
-                        setMsModalOpen(true);
-                      }}
-                    >
-                      Connect Microsoft 365
-                    </Button>
-                  )}
-                </div>
-              </div>
-
-              {/* Canvas LMS */}
-              <div className="flex flex-col justify-between rounded-xl border border-border bg-card p-4 hover:border-border/80 transition-all">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400">
-                        <ExternalLink className="h-4 w-4" />
-                      </div>
-                      <span className="font-semibold text-sm text-foreground">Canvas LMS</span>
-                    </div>
-                    {integrations.canvasLms.connected ? (
-                      <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 text-[10px]">
-                        Connected
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline" className="text-muted-foreground text-[10px]">
-                        Not connected
-                      </Badge>
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {integrations.canvasLms.connected
-                      ? `Integrated with ${integrations.canvasLms.domain}`
-                      : "Ingest student assignment submissions directly from Canvas courses."}
-                  </p>
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-border/50 flex items-center justify-between gap-2">
-                  {integrations.canvasLms.connected ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="w-full h-8 text-xs text-muted-foreground hover:text-destructive"
-                      onClick={() => {
-                        const updated = {
-                          ...integrations,
-                          canvasLms: { ...integrations.canvasLms, connected: false },
-                        };
-                        setIntegrations(updated);
-                        localStorage.setItem(
-                          `plagishield_integrations_${profile?.id ?? "default"}`,
-                          JSON.stringify(updated),
-                        );
-                        toast.info("Canvas LMS disconnected.");
-                      }}
-                    >
-                      Disconnect
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="w-full h-8 text-xs gap-1.5"
-                      onClick={() => setCanvasModalOpen(true)}
-                    >
-                      Connect Canvas LMS
-                    </Button>
-                  )}
-                </div>
-              </div>
-
-              {/* Moodle */}
-              <div className="flex flex-col justify-between rounded-xl border border-border bg-card p-4 hover:border-border/80 transition-all">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                        <ExternalLink className="h-4 w-4" />
-                      </div>
-                      <span className="font-semibold text-sm text-foreground">Moodle LMS</span>
-                    </div>
-                    {integrations.moodle.connected ? (
-                      <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 text-[10px]">
-                        Connected
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline" className="text-muted-foreground text-[10px]">
-                        Not connected
-                      </Badge>
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {integrations.moodle.connected
-                      ? `Connected to ${integrations.moodle.siteUrl}`
-                      : "Connect your institution's Moodle server to score student assignments."}
-                  </p>
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-border/50 flex items-center justify-between gap-2">
-                  {integrations.moodle.connected ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="w-full h-8 text-xs text-muted-foreground hover:text-destructive"
-                      onClick={() => {
-                        const updated = {
-                          ...integrations,
-                          moodle: { ...integrations.moodle, connected: false },
-                        };
-                        setIntegrations(updated);
-                        localStorage.setItem(
-                          `plagishield_integrations_${profile?.id ?? "default"}`,
-                          JSON.stringify(updated),
-                        );
-                        toast.info("Moodle disconnected.");
-                      }}
-                    >
-                      Disconnect
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="w-full h-8 text-xs gap-1.5"
-                      onClick={() => setMoodleModalOpen(true)}
-                    >
-                      Connect Moodle
-                    </Button>
-                  )}
-                </div>
-              </div>
+                );
+              })}
             </div>
           </Card>
         </TabsContent>
       </Tabs>
-
-      {/* Dialog: Connect Google Drive */}
-      <Dialog open={driveModalOpen} onOpenChange={setDriveModalOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <div className="flex items-center gap-2">
-              <Cloud className="h-5 w-5 text-emerald-500" />
-              <DialogTitle>Connect Google Drive</DialogTitle>
-            </div>
-            <DialogDescription>
-              Link your Google Drive account to import files and automatically sync research
-              submissions.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="drive-email">Google Account Email</Label>
-              <Input
-                id="drive-email"
-                type="email"
-                placeholder="name@university.edu or @gmail.com"
-                value={driveEmail}
-                onChange={(e) => setDriveEmail(e.target.value)}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="drive-folder">Sync Folder Name</Label>
-              <Input
-                id="drive-folder"
-                placeholder="e.g. My Drive / Academic Submissions"
-                value={driveFolder}
-                onChange={(e) => setDriveFolder(e.target.value)}
-              />
-            </div>
-
-            <div className="flex items-center justify-between rounded-lg border border-border p-3">
-              <div>
-                <p className="text-xs font-medium text-foreground">Auto-Sync On Upload</p>
-                <p className="text-[11px] text-muted-foreground">
-                  Detect new documents added to this folder
-                </p>
-              </div>
-              <Switch checked={driveAutoSync} onCheckedChange={setDriveAutoSync} />
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setDriveModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={() => {
-                const email = driveEmail.trim() || profile?.email || "academic.user@gmail.com";
-                const updated = {
-                  ...integrations,
-                  googleDrive: {
-                    connected: true,
-                    email,
-                    folder: driveFolder.trim() || "My Drive / Research Submissions",
-                    autoSync: driveAutoSync,
-                  },
-                };
-                setIntegrations(updated);
-                localStorage.setItem(
-                  `plagishield_integrations_${profile?.id ?? "default"}`,
-                  JSON.stringify(updated),
-                );
-                setDriveModalOpen(false);
-                toast.success(`🎉 Google Drive connected for ${email}!`);
-              }}
-            >
-              Authorize & Connect
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Dialog: Connect Microsoft 365 */}
-      <Dialog open={msModalOpen} onOpenChange={setMsModalOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <div className="flex items-center gap-2">
-              <Cloud className="h-5 w-5 text-blue-500" />
-              <DialogTitle>Connect Microsoft 365 / OneDrive</DialogTitle>
-            </div>
-            <DialogDescription>
-              Link your institutional or personal Microsoft account to sync documents.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="ms-email">Microsoft Account Email</Label>
-              <Input
-                id="ms-email"
-                type="email"
-                placeholder="name@university.edu or @outlook.com"
-                value={msEmail}
-                onChange={(e) => setMsEmail(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setMsModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={() => {
-                const email = msEmail.trim() || profile?.email || "researcher@outlook.com";
-                const updated = {
-                  ...integrations,
-                  microsoft365: {
-                    connected: true,
-                    email,
-                    autoSync: true,
-                  },
-                };
-                setIntegrations(updated);
-                localStorage.setItem(
-                  `plagishield_integrations_${profile?.id ?? "default"}`,
-                  JSON.stringify(updated),
-                );
-                setMsModalOpen(false);
-                toast.success(`Microsoft 365 connected for ${email}!`);
-              }}
-            >
-              Connect OneDrive
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Dialog: Connect Canvas LMS */}
-      <Dialog open={canvasModalOpen} onOpenChange={setCanvasModalOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Connect Canvas LMS</DialogTitle>
-            <DialogDescription>
-              Connect your Canvas instance via institutional API token to review student
-              submissions.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="canvas-domain">Canvas LMS Domain</Label>
-              <Input
-                id="canvas-domain"
-                placeholder="e.g. canvas.stanford.edu or canvas.instructure.com"
-                value={canvasDomain}
-                onChange={(e) => setCanvasDomain(e.target.value)}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="canvas-token">API Access Token</Label>
-              <Input
-                id="canvas-token"
-                type="password"
-                placeholder="Paste Canvas developer/admin token"
-                value={canvasToken}
-                onChange={(e) => setCanvasToken(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setCanvasModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={() => {
-                const domain = canvasDomain.trim() || "canvas.institution.edu";
-                const updated = {
-                  ...integrations,
-                  canvasLms: {
-                    connected: true,
-                    domain,
-                    tokenMasked: "canvas_••••••••",
-                  },
-                };
-                setIntegrations(updated);
-                localStorage.setItem(
-                  `plagishield_integrations_${profile?.id ?? "default"}`,
-                  JSON.stringify(updated),
-                );
-                setCanvasModalOpen(false);
-                toast.success(`Canvas LMS connected to ${domain}!`);
-              }}
-            >
-              Save Connector
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Dialog: Connect Moodle */}
-      <Dialog open={moodleModalOpen} onOpenChange={setMoodleModalOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Connect Moodle LMS</DialogTitle>
-            <DialogDescription>
-              Link your Moodle site with a Web Service token for automated grading workflows.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="moodle-url">Moodle Site URL</Label>
-              <Input
-                id="moodle-url"
-                placeholder="https://moodle.university.edu"
-                value={moodleUrl}
-                onChange={(e) => setMoodleUrl(e.target.value)}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="moodle-token">Web Service Token</Label>
-              <Input
-                id="moodle-token"
-                type="password"
-                placeholder="Moodle external service token"
-                value={moodleToken}
-                onChange={(e) => setMoodleToken(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setMoodleModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={() => {
-                const siteUrl = moodleUrl.trim() || "https://moodle.institution.edu";
-                const updated = {
-                  ...integrations,
-                  moodle: {
-                    connected: true,
-                    siteUrl,
-                    tokenMasked: "mdl_••••••••",
-                  },
-                };
-                setIntegrations(updated);
-                localStorage.setItem(
-                  `plagishield_integrations_${profile?.id ?? "default"}`,
-                  JSON.stringify(updated),
-                );
-                setMoodleModalOpen(false);
-                toast.success(`Moodle successfully connected!`);
-              }}
-            >
-              Save Connector
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       <UpgradeModal open={upgradeOpen} onOpenChange={setUpgradeOpen} />
     </div>

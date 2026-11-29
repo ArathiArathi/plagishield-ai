@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
+import { APP_URLS } from "@/lib/app-url";
 
 export const Route = createFileRoute("/verify-email")({
   head: () => ({ meta: [{ title: "Verify your email — PlagiShield AI" }] }),
@@ -54,7 +55,7 @@ export function VerifyEmailPage() {
         type: "signup",
         email: targetEmail,
         options: {
-          emailRedirectTo: `${window.location.origin}/`,
+          emailRedirectTo: APP_URLS.authCallback,
         },
       });
 

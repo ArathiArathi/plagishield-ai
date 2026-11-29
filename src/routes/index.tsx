@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
 import { Logo } from "@/components/brand/Logo";
+import { APP_URLS } from "@/lib/app-url";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -31,8 +32,10 @@ export const Route = createFileRoute("/")({
         content: "A practical writing-review workspace for students, researchers, and educators.",
       },
       { property: "og:type", content: "website" },
+      { property: "og:url", content: APP_URLS.home },
       { name: "twitter:card", content: "summary_large_image" },
     ],
+    links: [{ rel: "canonical", href: APP_URLS.home }],
   }),
   component: WelcomePage,
 });
