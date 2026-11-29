@@ -88,6 +88,7 @@ test("analysis worker commits and fails jobs only while it owns the attempt leas
 test("analysis page does not update processing status before the worker validates the request", async () => {
   const source = await read("../src/routes/analysis.tsx");
   assert.doesNotMatch(source, /Immediately mark as processing/);
+  assert.doesNotMatch(source, /normally within one minute/);
   assert.match(source, /runAnalysisFn\(/);
 });
 
