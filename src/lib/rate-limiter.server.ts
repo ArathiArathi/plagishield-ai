@@ -71,6 +71,18 @@ export const RATE_LIMITS = {
     windowMs: 60 * 1000,
     actionName: "Scholarly Source Retrieval",
   },
+  /** Gemini AI operations (Humanizer, Paper Improver, Reference Finder, Summaries) */
+  GEMINI_AI: {
+    maxRequests: 12,
+    windowMs: 60 * 1000,
+    actionName: "Gemini AI Engine",
+  },
+  /** Global per-IP / per-client request burst protection */
+  GLOBAL_REQUEST: {
+    maxRequests: 120,
+    windowMs: 60 * 1000,
+    actionName: "Global API",
+  },
 } as const;
 
 /**
