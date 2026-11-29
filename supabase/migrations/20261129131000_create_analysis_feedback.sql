@@ -106,8 +106,9 @@ set search_path = public
 as $function$
 begin
   if auth.role() = 'authenticated'
-     and new.review_status is distinct from old.review_status then
-    raise exception 'Feedback review status can only be changed by an administrator.';
+     and new.review_status is distinct from old.review_status
+     and new.review_status <> 'pending' then
+    raise exception 'Only an administrator can approve or reject feedback for model tuning.';
   end if;
   return new;
 end;

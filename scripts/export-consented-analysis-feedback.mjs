@@ -40,7 +40,7 @@ for (let offset = 0; ; offset += pageSize) {
   const { data, error } = await supabase
     .from("analysis_feedback")
     .select(
-      "id,analysis_id,module,outcome,review_status,created_at,analyses!inner(id,results,documents!inner(name,paper_title,doc_type))",
+      "id,analysis_id,module,outcome,review_status,created_at,analyses!inner(id,document_id,results,documents!inner(name,paper_title,doc_type))",
     )
     .eq("allow_training", true)
     .eq("review_status", "approved")
@@ -127,6 +127,7 @@ function evidenceFor(module, results) {
 }
 
 const systemInstruction = {
+  role: "system",
   parts: [{
     text:
       "You are an academic-integrity analysis quality evaluator. You classify whether the supplied module evidence was assessed accurately by the human reviewer. " +
@@ -154,8 +155,10 @@ for (const row of rows) {
     module: row.module,
     humanAssessment: row.outcome,
   };
-  const id = String(row.id);
-  const bucket = createHash("sha256").update(id).digest()[0] % 5;
+  // Keep repeated analyses of the same source document in one partition to
+  // avoid leakage between training and validation sets.
+  const splitKey = String(analysis.document_id ?? row.analysis_id);
+  const bucket = createHash("sha256").update(splitKey).digest()[0] % 5;
   samples.push({
     bucket,
     line: JSON.stringify({
