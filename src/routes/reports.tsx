@@ -281,42 +281,7 @@ function ReportsPage() {
     try {
       const summary = await generateAiSummary({
         data: {
-          documentName: reportInput.documentName,
-          similarity: reportInput.similarity,
-          aiScore: reportInput.ai ?? 0,
-          grammarScore: reportInput.grammar ?? 0,
-          citationScore: reportInput.citation ?? null,
-          citationStatus:
-            reportInput.results.citations?.status ??
-            (reportInput.citation == null ? "no_references" : "complete"),
-          aiConfidence:
-            reportInput.results.ai_detection?.confidence === "medium" ||
-            reportInput.results.ai_detection?.confidence === "high"
-              ? reportInput.results.ai_detection.confidence
-              : "low",
-          aiReasoning: reportInput.results.ai_detection?.reasoning ?? "",
-          matchesCount: reportInput.results.plagiarism?.matches?.length ?? 0,
-          matchedSources: (reportInput.results.plagiarism?.matches ?? [])
-            .slice(0, 12)
-            .map((match) => ({
-              source: String(match.source ?? "Unknown source"),
-              url: match.url,
-              overlap: Number(match.similarity ?? 0),
-              submissionPassage: match.snippet,
-              sourcePassage: match.matched_snippet,
-            })),
-          grammarIssues: (reportInput.results.grammar?.issues ?? [])
-            .slice(0, 20)
-            .map((issue) => ({
-              type: String(issue.type ?? "Language"),
-              severity: String(issue.severity ?? "medium"),
-              passage: String(issue.text ?? ""),
-              suggestion: String(issue.suggestion ?? ""),
-              message: String(issue.message ?? ""),
-            })),
-          citationWarnings: (reportInput.results.citations?.issues ?? []).slice(0, 20),
-          textExcerpt:
-            reportInput.results.document_text ?? reportInput.results.text_excerpt ?? "",
+          analysisId: reportInput.analysisId,
           ...geminiRequestOpts,
         },
       });
