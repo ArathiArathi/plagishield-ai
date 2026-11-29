@@ -2,16 +2,20 @@
 
 PlagiShield stores uploaded documents as durable pending rows in
 `public.analyses`. Browser requests enqueue analyses and return immediately.
-A scheduled Supabase worker checks the queue every minute, so processing
-continues after the user closes the tab, signs out, or navigates away.
+Supabase immediately dispatches the secured worker when a job is queued and
+after a running job finishes. A scheduled worker also checks the queue every
+minute as a recovery fallback, so processing continues after the user closes
+the tab, signs out, or navigates away.
 
 ## Behaviour
 
 - Upload and re-analysis requests enqueue jobs and return immediately.
-- Only the secured scheduled worker runs the long analysis pipeline; browser
+- Only one analysis runs at a time. New jobs wait while one is processing, then
+  the next queued job is dispatched as soon as the active job finishes.
+- Only the secured server-side worker runs the long analysis pipeline; browser
   requests do not wait for analysis to finish.
-- Supabase Cron invokes the endpoint every minute using `pg_cron` and
-  `pg_net`.
+- Database triggers dispatch queued work using `pg_net`; Supabase Cron invokes
+  the same endpoint every minute using `pg_cron` as a fallback.
 - Worker heartbeats prevent active jobs being mistaken for abandoned jobs.
   Interrupted jobs are re-queued up to three times.
 - Gemini calls have a 45-second timeout; optional AI assessments fall back to
@@ -40,7 +44,7 @@ continues after the user closes the tab, signs out, or navigates away.
 
 4. Add it as the server-only Vercel production environment variable
    `ANALYSIS_WORKER_SECRET` (never prefix it with `VITE_`), then redeploy.
-5. In Supabase Dashboard → SQL Editor, open
+5. Apply the immediate-dispatch migration, then in Supabase Dashboard → SQL Editor, open
    `supabase/worker/setup-analysis-worker-cron.sql`. Create the two Vault
    secrets shown in its comments. The URL must be
    `https://plagishieldai.vercel.app/api/cron/analysis-worker`; the secret
