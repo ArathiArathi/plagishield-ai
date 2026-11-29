@@ -61,7 +61,17 @@ function attachRealtimeListener(queryClient: ReturnType<typeof useQueryClient>) 
       })
       .subscribe((status) => {
         if (status === "CHANNEL_ERROR") {
-          console.warn("[Realtime] Subscription error on workspace sync channel");
+          console.warn(
+            "[Realtime] Workspace sync subscription entered CHANNEL_ERROR; persisted polling remains active.",
+          );
+        } else if (status === "TIMED_OUT") {
+          console.warn(
+            "[Realtime] Workspace sync subscription timed out; persisted polling remains active.",
+          );
+        } else if (status === "CLOSED") {
+          console.warn(
+            "[Realtime] Workspace sync subscription closed; persisted polling remains active.",
+          );
         }
       });
   }

@@ -242,7 +242,14 @@ function AnalysisPage() {
       if (!res.ok) throw new Error(res.error ?? "Analysis failed");
       toast.success("Analysis complete");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not run analysis");
+      const message = e instanceof Error ? e.message : "Could not run analysis";
+      if (/504|gateway timeout|timed out/i.test(message)) {
+        toast.error(
+          "The analysis request timed out. Completion is not confirmed; check the status before re-running.",
+        );
+      } else {
+        toast.error(message);
+      }
     } finally {
       setRerunning(false);
       await secureUserCache.invalidateByTag("analyses");
@@ -306,8 +313,27 @@ function AnalysisPage() {
   ];
 
   const currentStage = results.stage ?? "extracting";
-  const stageOrder = ["extracting", "retrieving", "scoring", "rendering", "completed"];
-  const stageIdx = stageOrder.indexOf(currentStage);
+  const stages = [
+    { id: "extracting", label: "Extract", detail: "Text & structure" },
+    { id: "retrieving", label: "Retrieve", detail: "Public sources" },
+    { id: "scoring", label: "Score", detail: "Writing & language" },
+    { id: "rendering", label: "Compile", detail: "Evidence report" },
+  ] as const;
+  const stageIdx = rerunning
+    ? 0
+    : status === "completed"
+      ? stages.length
+      : stages.findIndex((stage) => stage.id === currentStage);
+  const persistedCompletion =
+    rerunning
+      ? 0
+      : status === "completed"
+        ? 100
+        : status === "failed" || status === "pending"
+          ? 0
+          : typeof results.stage_pct === "number"
+            ? Math.min(100, Math.max(0, Math.round(results.stage_pct)))
+            : 0;
 
   return (
     <div className="space-y-6">
@@ -340,7 +366,7 @@ function AnalysisPage() {
             <Button size="sm" onClick={handleRerun} disabled={isProcessing}>
               {isProcessing ? (
                 <>
-                  <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                  <Loader2 className="mr-1.5 h-4 w-4 animate-spin motion-reduce:animate-none" />
                   Analyzing…
                 </>
               ) : analysis ? (
@@ -373,11 +399,11 @@ function AnalysisPage() {
             <div className="flex items-center gap-3">
               {status === "processing" ? (
                 <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                  <Loader2 className="h-5 w-5 animate-spin text-primary" />
+                  <Loader2 className="h-5 w-5 animate-spin text-primary motion-reduce:animate-none" />
                 </div>
               ) : status === "pending" ? (
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-warning/10 text-warning">
-                  <Loader2 className="h-5 w-5 animate-pulse text-warning" />
+                  <Loader2 className="h-5 w-5 animate-pulse text-warning motion-reduce:animate-none" />
                 </div>
               ) : (
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive">
@@ -388,7 +414,7 @@ function AnalysisPage() {
                 <div className="flex items-center gap-2">
                   <p className="text-sm font-semibold text-foreground">
                     {status === "processing"
-                      ? currentStage === "extracting"
+                      ? rerunning || currentStage === "extracting"
                         ? "Stage 1/4: Ingesting text & tokenizing sentence structures"
                         : currentStage === "retrieving"
                           ? "Stage 2/4: Public source retrieval (Crossref, OpenAlex, Semantic Scholar, Europe PMC, Wikipedia)"
@@ -406,7 +432,7 @@ function AnalysisPage() {
                   {status === "processing" && (
                     <Badge
                       variant="secondary"
-                      className="bg-primary/10 text-primary border-primary/20 text-[10px] animate-pulse"
+                      className="bg-primary/10 text-primary border-primary/20 text-[10px] animate-pulse motion-reduce:animate-none"
                     >
                       Live Real-Time
                     </Badge>
@@ -434,16 +460,81 @@ function AnalysisPage() {
               </Button>
             )}
           </div>
-          {status === "processing" && (
-            <div className="space-y-1.5 pt-1">
-              <div className="flex justify-between text-[11px] text-muted-foreground">
-                <span className="capitalize">{currentStage} stage</span>
-                <span className="font-semibold text-foreground">
-                  {results.stage_pct ?? (rerunning ? 25 : 45)}%
-                </span>
+          <div className="space-y-3 pt-1" aria-live="polite">
+            <div className="flex items-end justify-between gap-4">
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                  Completion
+                </p>
+                {status === "processing" && (
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Stage {stageIdx >= 0 ? stageIdx + 1 : 1} of 4
+                  </p>
+                )}
               </div>
-              <Progress value={results.stage_pct ?? (rerunning ? 25 : 45)} className="h-2" />
+              <span
+                className="tabular-nums text-2xl font-semibold leading-none text-foreground"
+                aria-label={`${persistedCompletion} percent complete`}
+              >
+                {persistedCompletion}
+                <span className="ml-0.5 text-sm font-medium text-muted-foreground">%</span>
+              </span>
             </div>
+            <Progress
+              value={persistedCompletion}
+              className="h-2 transition-[width] duration-700 motion-reduce:transition-none"
+              aria-label={`${persistedCompletion}% analysis complete`}
+            />
+          </div>
+          {status === "processing" && (
+            <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Analysis stages">
+              {stages.map((stage, index) => {
+                const completed = stageIdx > index;
+                const active = stageIdx === index;
+                return (
+                  <li
+                    key={stage.id}
+                    className={cn(
+                      "relative flex min-h-16 items-start gap-2 rounded-md border px-3 py-2.5 transition-colors duration-500 motion-reduce:transition-none",
+                      completed
+                        ? "border-primary/25 bg-primary/[0.06] text-foreground"
+                        : active
+                          ? "border-primary/40 bg-primary/[0.09] text-foreground shadow-[0_0_18px_-10px_hsl(var(--primary)/0.7)]"
+                          : "border-border/70 bg-background/60 text-muted-foreground",
+                    )}
+                    aria-current={active ? "step" : undefined}
+                  >
+                    <span
+                      className={cn(
+                        "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold",
+                        completed
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : active
+                            ? "border-primary text-primary"
+                            : "border-border bg-muted/40",
+                      )}
+                    >
+                      {completed ? (
+                        <Check className="h-3 w-3" />
+                      ) : active ? (
+                        <span
+                          className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse motion-reduce:animate-none"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        index + 1
+                      )}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-xs font-semibold">{stage.label}</span>
+                      <span className="mt-0.5 block text-[10px] leading-tight text-muted-foreground">
+                        {stage.detail}
+                      </span>
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
           )}
         </Card>
       )}

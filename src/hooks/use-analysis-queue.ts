@@ -53,7 +53,16 @@ export function useAnalysisQueue(options: { autoStart?: boolean } = {}) {
           }
         }
       } catch (e: unknown) {
-        if (notify) toast.error(e instanceof Error ? e.message : "Queue error");
+        const message = e instanceof Error ? e.message : "Queue error";
+        if (notify) {
+          if (/504|gateway timeout|timed out/i.test(message)) {
+            toast.error(
+              "The queue request timed out. Completion is not confirmed; status polling will continue.",
+            );
+          } else {
+            toast.error(message);
+          }
+        }
         await refresh();
       } finally {
         running.current = false;

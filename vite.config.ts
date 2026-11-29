@@ -62,7 +62,14 @@ export default defineConfig({
   // Keep the Cloudflare default for Lovable previews and local workflows.
   nitro: {
     preset: process.env.VERCEL ? "vercel" : undefined,
-  },
+    // The workspace queue executes inline. Give the single catch-all Vercel
+    // function a bounded 60-second cap rather than treating a timeout as success.
+    vercel: {
+      functions: {
+        maxDuration: 60,
+      },
+    },
+  } as any,
   plugins: [vite7RolldownCompat()],
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).

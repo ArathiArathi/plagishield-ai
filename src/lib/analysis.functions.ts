@@ -66,15 +66,19 @@ async function execute(
   // Track progress in results JSON so it doesn't fail on tables without separate stage columns
   const setStage = async (stage: string) => {
     try {
-      await supabaseAdmin
+      const { error } = await supabaseAdmin
         .from("analyses")
         .update({
           updated_at: new Date().toISOString(),
           results: { stage, stage_pct: STAGE_PCT[stage] ?? 0 },
         })
         .eq("id", data.analysisId);
-    } catch {
-      // Progress reporting must not interrupt the analysis pipeline
+      if (error) {
+        console.error("[Analysis Worker] Failed persisting analysis stage:", error);
+      }
+    } catch (error) {
+      // Progress reporting must not interrupt the analysis pipeline, but must remain observable.
+      console.error("[Analysis Worker] Failed persisting analysis stage:", error);
     }
   };
 
