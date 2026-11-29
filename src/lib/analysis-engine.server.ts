@@ -9,9 +9,9 @@ import { extractText } from "@/lib/text-extract.server";
  *  1. Sentence segmentation + fingerprinting of the submitted text.
  *  2. Source retrieval over connected public scholarly indexes, followed by
  *     offset-preserving exact phrase matching with overlapping-source evidence.
- *  3. Stylometric AI-detection classifier (logistic regression over burstiness,
- *     lexical diversity, function-word and boilerplate features) blended with an
- *     LLM judgement from Lovable AI.
+ *  3. Experimental writing-pattern review using hand-weighted stylometric
+ *     heuristics and optional Gemini sentence/document assessments. This is not a
+ *     trained or validated authorship detector.
  *  4. Grammar/language checking through the public LanguageTool API.
  *  5. Citation verification through Crossref bibliographic matching.
  */
@@ -680,23 +680,6 @@ async function scopusCandidates(phrase: string): Promise<Candidate[]> {
   }
 }
 
-/** Gemini Google Search Grounding for live internet, Scopus, conference, and open-access paper domains. */
-async function geminiSearchCandidates(query: string): Promise<Candidate[]> {
-  try {
-    const { searchWebSourcesWithGemini } = await import("@/lib/gemini.server");
-    const hits = await searchWebSourcesWithGemini(query);
-    return hits.map((h) => ({
-      title: h.title,
-      url: h.url,
-      text: h.text,
-      kind: classifyAcademicVenue(h.title, h.url),
-      provider: h.provider,
-    }));
-  } catch {
-    return [];
-  }
-}
-
 async function detectPlagiarism(
   text: string,
   sentences: Sentence[],
@@ -789,7 +772,6 @@ async function detectPlagiarism(
     docDblp,
     docDoaj,
     docScopus,
-    docGeminiWeb,
   ] = await Promise.all([
     wikipediaCandidates(docKeywords, cache),
     openAlexCandidates(docKeywords, true),
@@ -800,7 +782,6 @@ async function detectPlagiarism(
     dblpCandidates(docKeywords),
     doajCandidates(docKeywords),
     scopusCandidates(docKeywords),
-    geminiSearchCandidates(`${docKeywords} ${text.slice(0, 260)}`),
   ]);
   const docPool = [
     ...docWiki,
@@ -812,7 +793,6 @@ async function detectPlagiarism(
     ...docDblp,
     ...docDoaj,
     ...docScopus,
-    ...docGeminiWeb,
   ];
   queried += docPool.length;
 
@@ -1052,11 +1032,11 @@ function stylometry(text: string, sentences: Sentence[]) {
   // Generate detailed forensic reasoning
   let reasoning = "";
   if (score < 25) {
-    reasoning = `Analysis confirms authentic human authorship (estimated ${score}% AI likelihood). Text exhibits natural sentence-length burstiness (CV = ${burstiness.toFixed(2)}) with healthy structural delta (${deltaBurstiness.toFixed(2)}). Rich empirical markers, experimental references, and authorial agency (${humanEvidenceCount.toFixed(0)} evidentiary markers) are present without formulaic generative AI transitions.`;
+    reasoning = `The heuristic writing-pattern signal is low (${score}/100). This score is based on weak stylistic cues such as sentence-length variation (CV = ${burstiness.toFixed(2)}) and formulaic-phrase density (${aiPhraseDensity.toFixed(1)} per 1,000 words). It does not establish human authorship.`;
   } else if (score < 60) {
-    reasoning = `Text shows mixed stylometric characteristics (${score}% AI likelihood). While core sections display human research framing and empirical detail, localized passages contain standardized transition structures and predictable phrasing (${aiPhraseDensity.toFixed(1)} AI markers per 1k words), suggesting potential AI-assisted editing or automated paraphrasing.`;
+    reasoning = `The heuristic writing-pattern signal is mixed (${score}/100). Some passages contain repeated transitions or familiar phrase patterns (${aiPhraseDensity.toFixed(1)} per 1,000 words), while sentence-length variation (CV = ${burstiness.toFixed(2)}) and other features are inconclusive. These cues overlap with ordinary academic writing.`;
   } else {
-    reasoning = `High probability of synthetic generative AI authorship (${score}% AI likelihood). The text exhibits low sentence-length entropy (CV = ${burstiness.toFixed(2)}), repetitive triadic parallelisms, and a dense concentration of formulaic LLM transition idioms (${aiPhraseDensity.toFixed(1)} markers per 1k words) without primary empirical or experimental signatures.`;
+    reasoning = `The heuristic writing-pattern signal is elevated (${score}/100), based on formulaic phrase density (${aiPhraseDensity.toFixed(1)} per 1,000 words), sentence-length variation (CV = ${burstiness.toFixed(2)}), and repeated structural patterns. These features are not proof of AI use and can occur in human-written academic prose.`;
   }
 
   return {
@@ -1167,10 +1147,8 @@ function aiHighlights(
         provider: x.fromModel
           ? `Language-model sentence classifier (${AI_MODEL})`
           : "Forensic stylometric classifier",
-        confidence: (x.score >= 75 ? "high" : x.score >= 60 ? "medium" : "low") as
-          | "high"
-          | "medium"
-          | "low",
+        // A heuristic or general-purpose LLM score is not a validated authorship probability.
+        confidence: (x.fromModel ? "medium" : "low") as "medium" | "low",
       }))
   );
 }
@@ -1790,8 +1768,8 @@ export async function analyzeDocument(
       words: totalWords,
       sentences: sentences.length,
       characters: text.length,
-      truncated: false,
-      character_limit: 0,
+      truncated: textTruncated,
+      character_limit: 120000,
       sources_queried: plag.queried,
       checked_at: new Date().toISOString(),
     },
