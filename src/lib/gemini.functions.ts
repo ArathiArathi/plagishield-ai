@@ -13,6 +13,55 @@ export const getGeminiConfigurationFn = createServerFn({ method: "GET" })
     return { configured: hasServerGeminiKey(), model: DEFAULT_GEMINI_MODEL };
   });
 
+const AnalysisFeedbackSchema = z.object({
+  analysisId: z.string().uuid(),
+  module: z.enum(["similarity", "ai_writing", "grammar", "citation", "overall_report"]),
+  outcome: z.enum(["accurate", "false_positive", "missed_issue", "uncertain"]),
+  allowTraining: z.boolean().default(false),
+});
+
+/**
+ * Save an explicit human assessment. The server verifies analysis ownership;
+ * training consent is off by default and can be revoked by updating the row.
+ */
+export const saveAnalysisFeedbackFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((input) => AnalysisFeedbackSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const { userId } = context as unknown as AuthCtx;
+    const rl = checkRateLimit(userId, {
+      maxRequests: 20,
+      windowMs: 60_000,
+      actionName: "Analysis Feedback",
+    });
+    if (!rl.isAllowed) throw new Error(rl.message ?? "Feedback rate limit exceeded.");
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: ownedAnalysis, error: ownershipError } = await supabaseAdmin
+      .from("analyses")
+      .select("id,documents!inner(owner_id)")
+      .eq("id", data.analysisId)
+      .eq("documents.owner_id", userId)
+      .maybeSingle();
+
+    if (ownershipError) throw ownershipError;
+    if (!ownedAnalysis) throw new Error("The requested analysis was not found in your account.");
+
+    const { error: saveError } = await supabaseAdmin.from("analysis_feedback").upsert(
+      {
+        analysis_id: data.analysisId,
+        user_id: userId,
+        module: data.module,
+        outcome: data.outcome,
+        allow_training: data.allowTraining,
+      },
+      { onConflict: "analysis_id,user_id,module" },
+    );
+    if (saveError) throw saveError;
+
+    return { saved: true as const, allowTraining: data.allowTraining };
+  });
+
 const ImprovePaperSchema = z.object({
   documentName: z.string().min(1).max(255),
   similarityScore: z.number().min(0).max(100),
