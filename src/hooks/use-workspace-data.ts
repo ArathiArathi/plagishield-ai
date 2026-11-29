@@ -3,7 +3,6 @@ import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { secureUserCache } from "@/lib/cache/secure-cache";
-import { ANALYSIS_QUEUE_ENABLED } from "@/lib/analysis-queue";
 import { useAuth } from "@/hooks/use-auth";
 
 export type AnalysisRow = {
@@ -102,12 +101,8 @@ export function useWorkspaceData() {
       const analyses = (query.state.data as any)?.analyses ?? [];
       const documents = (query.state.data as any)?.documents ?? [];
       const hasActive =
-        analyses.some(
-          (a: any) => a.status === "processing" || (ANALYSIS_QUEUE_ENABLED && a.status === "pending"),
-        ) ||
-        documents.some(
-          (d: any) => d.status === "processing" || (ANALYSIS_QUEUE_ENABLED && d.status === "queued"),
-        );
+        analyses.some((a: any) => a.status === "processing") ||
+        documents.some((d: any) => d.status === "processing");
       return hasActive ? 5000 : 30000;
     },
     queryFn: async () => {

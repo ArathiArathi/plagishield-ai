@@ -31,69 +31,41 @@ test("realtime publication migration closes each PL/pgSQL conditional correctly"
   }
 });
 
-test("analysis queue claims pending jobs atomically and recovers abandoned work", async () => {
+test("analysis runs synchronously in the authenticated server request", async () => {
   const source = await read("../src/lib/analysis.functions.ts");
-  const queue = source.slice(source.indexOf("async function processNextAnalysis"), source.indexOf("/** Called by the authenticated-secret cron endpoint"));
-  assert.match(queue, /\.eq\("status", "pending"\)[\s\S]*?\.select\("id,attempt_count"\)/);
-  assert.match(queue, /if \(!claimed\) return \{ started: false as const, reason: "claimed" as const \}/);
-  assert.match(queue, /\.eq\("status", "processing"\)[\s\S]*?if \(active\?\.length\)[\s\S]*?reason: "busy"/);
-  assert.match(queue, /const result = await execute\(/);
-  assert.match(source, /recoverStaleAnalyses/);
+  const runner = source.slice(source.indexOf("export const runAnalysis"));
+  assert.match(runner, /status: "processing"/);
+  assert.match(runner, /await execute\(/);
+  assert.match(runner, /\.eq\("status", existingAnalysis\.status\)/);
+  assert.doesNotMatch(source, /processNextAnalysis|recoverStaleAnalyses|processBackgroundAnalysisQueue/);
   assert.match(source, /HEARTBEAT_MS/);
   assert.match(source, /attempt_count/);
 });
 
-test("analysis queue dispatches immediately on enqueue and after a job finishes", async () => {
-  const migration = await read(
-    "../supabase/migrations/20261129200200_dispatch_analysis_worker_immediately.sql",
-  );
-  assert.match(migration, /AFTER INSERT OR UPDATE OF status ON public\.analyses/);
-  assert.match(migration, /NEW\.status = 'pending'/);
-  assert.match(migration, /OLD\.status = 'processing' AND NEW\.status IN \('completed', 'failed'\)/);
-  assert.match(migration, /vault\.decrypted_secrets/);
-  assert.match(migration, /net\.http_post/);
-  assert.match(migration, /REVOKE ALL ON FUNCTION/);
+test("legacy background dispatch trigger and scheduled worker are retired", async () => {
+  const migration = await read("../supabase/migrations/20261129203000_disable_background_analysis.sql");
+  assert.match(migration, /DROP TRIGGER IF EXISTS analyses_dispatch_worker_for_queue/);
+  assert.match(migration, /DROP FUNCTION IF EXISTS public\.dispatch_analysis_worker_for_queue/);
+  assert.match(migration, /cron\.unschedule/);
 });
 
-test("analysis requests enqueue work and a secured cron worker runs without a browser session", async () => {
-  const functions = await read("../src/lib/analysis.functions.ts");
-  const route = await read("../src/routes/api/cron/analysis-worker.ts");
-  const migration = await read("../supabase/migrations/20261129160000_add_analysis_queue_reliability.sql");
-  const schedule = await read("../supabase/worker/setup-analysis-worker-cron.sql");
-  const enqueue = functions.slice(functions.indexOf("export const runAnalysis"));
-
-  assert.doesNotMatch(enqueue, /execute\(/);
-  assert.match(enqueue, /status: "pending"/);
-  assert.match(enqueue, /attempt_count: 0/);
-  assert.match(route, /ANALYSIS_WORKER_SECRET/);
-  assert.match(route, /timingSafeEqual/);
-  assert.match(route, /processBackgroundAnalysisQueue/);
-  const routeTree = await read("../src/routeTree.gen.ts");
-  assert.match(routeTree, /ApiCronAnalysisWorkerRouteImport/);
-  assert.match(routeTree, /\/api\/cron\/analysis-worker/);
-  assert.match(migration, /attempt_count SMALLINT NOT NULL DEFAULT 0/);
-  assert.match(migration, /ignore_references BOOLEAN NOT NULL DEFAULT TRUE/);
-  assert.match(schedule, /cron\.schedule/);
-  assert.match(schedule, /\* \* \* \* \*/);
-  assert.match(schedule, /vault\.decrypted_secrets/);
+test("uploads call synchronous analysis directly instead of inserting queued jobs", async () => {
+  const documents = await read("../src/routes/documents.tsx");
+  assert.match(documents, /status: "uploaded"/);
+  assert.match(documents, /runAnalysisFn\(\{\s*data: \{ documentId, versionId, ignoreReferences: true \}/);
+  assert.doesNotMatch(documents, /\.from\("analyses"\)\s*\.insert/);
 });
 
-test("analysis queue is paused without deleting existing pending jobs", async () => {
-  const flag = await read("../src/lib/analysis-queue.ts");
-  const functions = await read("../src/lib/analysis.functions.ts");
+test("analysis screens do not expose queue or background-worker states", async () => {
   const documents = await read("../src/routes/documents.tsx");
   const analysis = await read("../src/routes/analysis.tsx");
 
-  assert.match(flag, /ANALYSIS_QUEUE_ENABLED = false/);
-  assert.match(functions, /reason: "paused"/);
-  assert.match(functions, /Analysis is temporarily paused/);
-  assert.match(documents, /if \(ANALYSIS_QUEUE_ENABLED\) \{[\s\S]*from\("analyses"\)\.insert/);
-  assert.match(documents, /analysis is paused/);
-  assert.match(analysis, /Analysis is paused/);
-  assert.match(analysis, /disabled=\{isProcessing \|\| !ANALYSIS_QUEUE_ENABLED\}/);
+  assert.doesNotMatch(documents, /ANALYSIS_QUEUE_ENABLED|background worker|Analysis is paused/);
+  assert.doesNotMatch(analysis, /ANALYSIS_QUEUE_ENABLED|background worker|Analysis is paused/);
+  assert.match(analysis, /await runAnalysisFn\(/);
 });
 
-test("analysis worker commits and fails jobs only while it owns the attempt lease", async () => {
+test("analysis commits and fails only while it owns the attempt lease", async () => {
   const source = await read("../src/lib/analysis.functions.ts");
   assert.match(source, /\.eq\("attempt_count", data\.attemptCount\)/);
   assert.match(source, /\.select\("id"\)\s*\.maybeSingle\(\)/);
@@ -101,7 +73,7 @@ test("analysis worker commits and fails jobs only while it owns the attempt leas
 });
 
 
-test("analysis page does not update processing status before the worker validates the request", async () => {
+test("analysis page does not update processing status before the server validates the request", async () => {
   const source = await read("../src/routes/analysis.tsx");
   assert.doesNotMatch(source, /Immediately mark as processing/);
   assert.doesNotMatch(source, /normally within one minute/);
@@ -270,7 +242,9 @@ test("document upload checks every persistence step and compensates failed parti
     /if \(uploadError\) throw uploadError/,
     /if \(versionError\) throw versionError/,
     /if \(documentUpdateError\) throw documentUpdateError/,
-    /if \(analysisError\) throw analysisError/,
+    /runAnalysisFn\(\{/,
+    /if \(!analysisResult\.ok\) \{/,
+    /Analysis failed for \$\{file\.name\}/,
     /\.remove\(\[storagePath\]\)/,
     /\.from\("document_versions"\)[\s\S]*?\.delete\(\)/,
     /Could not restore document metadata/,
@@ -281,12 +255,12 @@ test("document upload checks every persistence step and compensates failed parti
   assert.match(upload, /cache failure must not report it as a failed upload/);
 });
 
-test("re-analysis surfaces Supabase lookup and queue insertion errors", async () => {
+test("re-analysis runs synchronously and surfaces analysis errors", async () => {
   const source = await read("../src/routes/documents.tsx");
   const reanalyze = source.slice(source.indexOf("const reanalyze"), source.indexOf("const handleDrop"));
   assert.match(reanalyze, /if \(versionError\) throw versionError/);
-  assert.match(reanalyze, /if \(analysisLookupError\) throw analysisLookupError/);
-  assert.match(reanalyze, /if \(insertError\) throw insertError/);
+  assert.match(reanalyze, /await runAnalysisFn\(/);
+  assert.match(reanalyze, /if \(!res\.ok\) throw new Error/);
   assert.match(reanalyze, /catch \(error: unknown\)/);
   assert.doesNotMatch(reanalyze, /storagePath:/);
 });

@@ -54,7 +54,6 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { runAnalysis } from "@/lib/analysis.functions";
-import { ANALYSIS_QUEUE_ENABLED } from "@/lib/analysis-queue";
 import { secureUserCache } from "@/lib/cache/secure-cache";
 
 import { cn } from "@/lib/utils";
@@ -68,8 +67,6 @@ export const Route = createFileRoute("/documents")({
 const statusStyles: Record<string, string> = {
   analyzed: "bg-success/15 text-success border-success/30",
   processing: "bg-info/15 text-info border-info/30",
-  queued: "bg-muted text-muted-foreground border-border",
-  paused: "bg-muted text-muted-foreground border-border",
   uploaded: "bg-muted text-muted-foreground border-border",
   failed: "bg-destructive/15 text-destructive border-destructive/30",
 };
@@ -142,9 +139,7 @@ function DocumentsPage() {
     enabled: !!user,
     refetchInterval: (query) => {
       const items = query.state.data as DocRow[] | undefined;
-      return items?.some(
-        (d) => d.status === "processing" || (ANALYSIS_QUEUE_ENABLED && d.status === "queued"),
-      )
+      return items?.some((d) => d.status === "processing")
         ? 1500
         : false;
     },
@@ -170,9 +165,7 @@ function DocumentsPage() {
     refetchInterval: (query) => {
       const map = query.state.data as Map<string, AnalysisRow> | undefined;
       if (!map) return false;
-      return [...map.values()].some(
-        (a) => a.status === "processing" || (ANALYSIS_QUEUE_ENABLED && a.status === "pending"),
-      )
+      return [...map.values()].some((a) => a.status === "processing")
         ? 1500
         : false;
     },
@@ -273,7 +266,7 @@ function DocumentsPage() {
               file_type: file.name.split(".").pop()?.toUpperCase() ?? "FILE",
               size_bytes: file.size,
               latest_version: 1,
-              status: ANALYSIS_QUEUE_ENABLED ? "queued" : "uploaded",
+              status: "uploaded",
               doc_type: info.docType,
               author_name: info.authorName || null,
               paper_title: info.paperTitle || null,
@@ -317,7 +310,7 @@ function DocumentsPage() {
           .update({
             latest_version: version,
             size_bytes: file.size,
-            status: ANALYSIS_QUEUE_ENABLED ? "queued" : "uploaded",
+            status: "uploaded",
             doc_type: info.docType,
             author_name: info.authorName || null,
             paper_title: info.paperTitle || null,
@@ -325,23 +318,24 @@ function DocumentsPage() {
           .eq("id", documentId);
         if (documentUpdateError) throw documentUpdateError;
 
-        if (ANALYSIS_QUEUE_ENABLED) {
-          const { error: analysisError } = await supabase.from("analyses").insert({
-            document_id: documentId,
-            version_id: versionId,
-            status: "pending",
-          });
-          if (analysisError) throw analysisError;
-        }
-
-        // From here the document version and its pending analysis are committed.
+        // From here the stored document version is committed; analysis failures
+        // should not roll back an upload that already succeeded.
+        if (!documentId || !versionId) throw new Error("The uploaded document version is missing.");
         committed = true;
         setUploadProgress(90);
-        toast.success(
-          ANALYSIS_QUEUE_ENABLED
-            ? `Uploaded ${file.name} (v${version}) — queued for analysis`
-            : `Uploaded ${file.name} (v${version}) — analysis is paused`,
-        );
+        toast.info(`Uploaded ${file.name} (v${version}) — analysis is running`);
+        const analysisResult = (await runAnalysisFn({
+          data: { documentId, versionId, ignoreReferences: true },
+        })) as { ok: boolean; alreadyProcessing?: boolean; error?: string };
+        if (!analysisResult.ok) {
+          toast.error(`Analysis failed for ${file.name}: ${analysisResult.error ?? "Unknown error"}`);
+        } else {
+          toast.success(
+            analysisResult.alreadyProcessing
+              ? `Analysis is already running for ${file.name}`
+              : `Analysis completed for ${file.name}`,
+          );
+        }
 
         try {
           await secureUserCache.invalidateByTag("documents", { userId: user.id });
@@ -359,6 +353,16 @@ function DocumentsPage() {
         setTimeout(() => setUploadProgress(null), 600);
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : "Upload failed";
+
+        if (committed && user?.id) {
+          try {
+            await secureUserCache.invalidateByTag("documents", { userId: user.id });
+            await secureUserCache.invalidateByTag("analyses", { userId: user.id });
+            await secureUserCache.invalidateByTag("workspace", { userId: user.id });
+          } catch (cacheError) {
+            console.warn("[Upload] Could not invalidate cached workspace data:", cacheError);
+          }
+        }
 
         // Best-effort rollback keeps failed uploads from becoming visible ghost documents.
         // Each cleanup step is isolated so one cleanup failure does not block the others.
@@ -416,7 +420,7 @@ function DocumentsPage() {
         refresh();
       }
     },
-    [user, refresh, qc, isLimitReached, plan.name, docLimit],
+    [user, refresh, qc, runAnalysisFn, isLimitReached, plan.name, docLimit],
   );
 
   const startUpload = useCallback(
@@ -437,11 +441,6 @@ function DocumentsPage() {
 
   const reanalyze = useCallback(
     async (doc: DocRow) => {
-      if (!ANALYSIS_QUEUE_ENABLED) {
-        toast.info("Analysis is temporarily paused.");
-        return;
-      }
-
       try {
         const { data: version, error: versionError } = await supabase
           .from("document_versions")
@@ -456,41 +455,17 @@ function DocumentsPage() {
           return;
         }
 
-        const { data: existing, error: analysisLookupError } = await supabase
-          .from("analyses")
-          .select("id")
-          .eq("document_id", doc.id)
-          .eq("version_id", version.id)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        if (analysisLookupError) throw analysisLookupError;
-
         toast.info(`Re-analyzing ${doc.name}…`);
         if (user?.id) {
           await secureUserCache.invalidateByTag("analyses", { userId: user.id });
           await secureUserCache.invalidateByTag("workspace", { userId: user.id });
         }
 
-        if (existing) {
-          const res = (await runAnalysisFn({
-            data: {
-              analysisId: existing.id,
-              documentId: doc.id,
-              versionId: version.id,
-            },
-          })) as { ok: boolean; queued?: boolean; error?: string };
-          if (!res.ok) toast.error(`Analysis failed: ${res.error}`);
-          else toast.success(res.queued ? "Analysis queued — the background worker will continue it automatically." : "Analysis is already running.");
-        } else {
-          const { error: insertError } = await supabase.from("analyses").insert({
-            document_id: doc.id,
-            version_id: version.id,
-            status: "pending",
-          });
-          if (insertError) throw insertError;
-          toast.success("Analysis queued — it will continue in the background.");
-        }
+        const res = (await runAnalysisFn({
+          data: { documentId: doc.id, versionId: version.id },
+        })) as { ok: boolean; alreadyProcessing?: boolean; error?: string };
+        if (!res.ok) throw new Error(res.error ?? "Analysis failed");
+        toast.success(res.alreadyProcessing ? "Analysis is already running." : "Analysis completed.");
 
         qc.invalidateQueries({ queryKey: ["analyses-latest"] });
         qc.invalidateQueries({ queryKey: ["workspace-data"] });
@@ -737,10 +712,7 @@ function DocumentsPage() {
               )}
               {filtered.map((doc) => {
                 const a = analysesQ.data?.get(doc.id);
-                const displayStatus =
-                  !ANALYSIS_QUEUE_ENABLED && (a?.status === "pending" || doc.status === "queued")
-                    ? "paused"
-                    : doc.status;
+                const displayStatus = doc.status === "queued" ? "uploaded" : doc.status;
                 return (
                   <TableRow key={doc.id} className="group">
                     <TableCell>
@@ -769,7 +741,7 @@ function DocumentsPage() {
                         variant="outline"
                         className={cn(
                           "capitalize",
-                          statusStyles[displayStatus] ?? statusStyles.queued,
+                          statusStyles[displayStatus] ?? statusStyles.uploaded,
                         )}
                       >
                         {displayStatus}
@@ -842,7 +814,6 @@ function DocumentsPage() {
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               onClick={() => reanalyze(doc)}
-                              disabled={!ANALYSIS_QUEUE_ENABLED}
                             >
                               <ScanSearch className="mr-2 h-4 w-4" />
                               Re-analyze

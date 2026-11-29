@@ -62,7 +62,7 @@ _Every draft, every version, fully accounted for._
 
 _Plagiarism, AI, grammar, citations — one verdict._
 
-- Each upload enqueues an `analyses` row and runs the server-side pipeline.
+- Each upload runs the server-side analysis pipeline directly in the authenticated request.
 - Text extracted from the stored file and scored through the AI gateway.
 - Persisted per document: similarity with source matches, AI-generation probability with confidence and reasoning, grammar issues with fixes, citation completeness.
 - Lifecycle: `uploaded → processing → analyzed | failed`.
