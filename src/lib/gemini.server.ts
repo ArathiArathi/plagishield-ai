@@ -203,7 +203,6 @@ export type HumanizeIntensity = "light" | "balanced" | "deep";
 export interface HumanizeResult {
   humanizedText: string;
   changesSummary: string[];
-  estimatedHumanScore: number;
   wordCountBefore: number;
   wordCountAfter: number;
 }
@@ -231,11 +230,12 @@ export async function humanizeText(
     deep: "Comprehensively rewrite in an authentic human voice with fresh sentence structures, active voice, and natural nuance.",
   };
 
-  const prompt = `You are an expert human editor specializing in transforming stiff, repetitive, or AI-generated text into authentic, natural human writing.
+  const prompt = `You are an expert academic editor improving clarity, coherence, precision, and readability while respecting the author's meaning and responsibility for the work.
 
 Task: Rewrite the text below.
 Tone: ${input.tone} (${toneGuide[input.tone]})
 Rewrite Intensity: ${input.intensity} (${intensityGuide[input.intensity]})
+Do not attempt to evade AI-writing detectors, disguise authorship, or promise that a revision will be classified as human-written. Improve clarity, coherence, precision, academic voice, and preserve factual meaning. Do not manufacture claims, sources, results, citations, or personal experiences.
 ${input.preserveCitations ? "CRITICAL: Preserve all inline citations like (Smith, 2023), [1], quoted text, numbers, statistics, and technical accuracy." : "Preserve core factual meaning and technical accuracy."}
 
 Input Text:
@@ -247,7 +247,6 @@ Return ONLY valid JSON matching this schema:
 {
   "humanizedText": "the complete rewritten text",
   "changesSummary": ["3-5 brief bullet points describing what was improved (e.g. varied sentence cadence, replaced formulaic transitions, shifted to active voice)"],
-  "estimatedHumanScore": 94
 }`;
 
   const raw = await callGemini(prompt, {
@@ -261,13 +260,11 @@ Return ONLY valid JSON matching this schema:
     const parsed = parseGeminiJson<{
       humanizedText: string;
       changesSummary: string[];
-      estimatedHumanScore: number;
     }>(raw);
     const wordsAfter = parsed.humanizedText.trim().split(/\s+/).filter(Boolean).length;
     return {
       humanizedText: parsed.humanizedText,
       changesSummary: parsed.changesSummary ?? [],
-      estimatedHumanScore: Math.min(99, Math.max(70, Number(parsed.estimatedHumanScore ?? 92))),
       wordCountBefore: wordsBefore,
       wordCountAfter: wordsAfter,
     };
@@ -276,7 +273,6 @@ Return ONLY valid JSON matching this schema:
     return {
       humanizedText: raw,
       changesSummary: ["Refined sentence cadence and natural phrasing."],
-      estimatedHumanScore: 90,
       wordCountBefore: wordsBefore,
       wordCountAfter: wordsAfter,
     };
