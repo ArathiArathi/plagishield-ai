@@ -1372,13 +1372,18 @@ function drawScoreCards(ctx: Ctx, input: ReportInput) {
     doc.setFont("helvetica", "bold").setFontSize(13).setTextColor(...NAVY);
     doc.text(c.value, x + 3, y + 14.5);
 
-    // Progress bar background
-    const barW = cardW - 6;
-    doc.setFillColor(226, 232, 240);
-    doc.roundedRect(x + 3, y + 17.5, barW, 2, 0.8, 0.8, "F");
-    const fillW = Math.max(2, (barW * c.pct) / 100);
-    doc.setFillColor(...c.color);
-    doc.roundedRect(x + 3, y + 17.5, fillW, 2, 0.8, 0.8, "F");
+    // Do not draw a zero-like bar for a metric that was not assessed.
+    const metricAssessed = idx !== 3 || citationAssessed;
+    if (metricAssessed) {
+      const barW = cardW - 6;
+      doc.setFillColor(226, 232, 240);
+      doc.roundedRect(x + 3, y + 17.5, barW, 2, 0.8, 0.8, "F");
+      const fillW = Math.max(0, (barW * c.pct) / 100);
+      if (fillW > 0) {
+        doc.setFillColor(...c.color);
+        doc.roundedRect(x + 3, y + 17.5, fillW, 2, 0.8, 0.8, "F");
+      }
+    }
   });
 
   ctx.y += cardH + 7;

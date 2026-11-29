@@ -227,7 +227,7 @@ function DocumentsPage() {
         latest_version: number;
         size_bytes: number;
         status: string;
-        doc_type: string | null;
+        doc_type?: string;
         author_name: string | null;
         paper_title: string | null;
       } | null = null;

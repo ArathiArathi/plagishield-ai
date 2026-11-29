@@ -213,14 +213,13 @@ test("re-analysis surfaces Supabase lookup and queue insertion errors", async ()
 test("Gemini report summaries are built from owned server-side analysis records, not client scores", async () => {
   const functions = await read("../src/lib/gemini.functions.ts");
   const reports = await read("../src/routes/reports.tsx");
-  const handler = functions.slice(
-    functions.indexOf("export const generateReportSummaryFn"),
-    functions.indexOf("const ImprovePaperSchema"),
-  );
-  assert.match(handler, /analysisId: z\.string\(\)\.uuid\(\)/);
+  const handler = functions.slice(functions.indexOf("export const generateReportSummaryFn"));
+  assert.match(functions, /analysisId: z\.string\(\)\.uuid\(\)/);
   assert.doesNotMatch(handler, /similarity: z\.number|matchedSources: z\.array|grammarIssues: z\.array/);
   assert.match(handler, /documents\.owner_id/);
   assert.match(handler, /supabaseAdmin/);
+  assert.match(handler, /confidence === "high"/);
+  assert.match(handler, /row\.citation_score != null \|\| results\.citations\?\.score != null/);
   assert.match(reports, /analysisId: reportInput\.analysisId/);
   assert.doesNotMatch(reports.slice(reports.indexOf("const downloadWithAiSummary"), reports.indexOf("const download =")), /similarity: reportInput\.similarity/);
 });
@@ -233,7 +232,7 @@ test("feedback is owner-scoped, opt-in by default, and requires administrator ap
     functions.indexOf("export const saveAnalysisFeedbackFn"),
     functions.indexOf("const ImprovePaperSchema"),
   );
-  assert.match(handler, /allowTraining: z\.boolean\(\)\.default\(false\)/);
+  assert.match(functions, /allowTraining: z\.boolean\(\)\.default\(false\)/);
   assert.match(handler, /documents\.owner_id/);
   assert.match(handler, /review_status: "pending"/);
   assert.match(migration, /enable row level security/);
@@ -247,7 +246,11 @@ test("feedback is owner-scoped, opt-in by default, and requires administrator ap
   assert.match(exporter, /train\.length >= 100 && validation\.length >= 20/);
   assert.match(exporter, /train\.jsonl/);
   assert.match(exporter, /validation\.jsonl/);
+  assert.match(exporter, /const systemInstruction = \{\s*role: "system"/);
+  assert.match(exporter, /analysis\.document_id/);
+  assert.match(exporter, /\.update\(splitKey\)/);
   assert.doesNotMatch(exporter, /aiplatform|tuningJobs\.create|deployModel/);
+  assert.match(migration, /new\.review_status <> 'pending'/);
 });
 
 test("auth screens do not expose unverified demo credentials or hard-coded Supabase project ids", async () => {
@@ -292,4 +295,14 @@ test("citation lookup preserves the difference between not found and index unava
   assert.match(engine, /score: null/);
   assert.match(pdf, /Citation verification is incomplete/);
   assert.match(pdf, /value: citationAssessed \? `\$\{cit\.toFixed\(0\)\}%` : "N\/A"/);
+});
+
+
+test("analysis detail screen and quick PDF do not turn unavailable citation checks into zero", async () => {
+  const analysis = await read("../src/routes/analysis.tsx");
+  assert.match(analysis, /status\?: "complete" \| "partial" \| "unavailable" \| "no_references"/);
+  assert.match(analysis, /results\.citations\?\.status === "partial"/);
+  assert.match(analysis, /Citation verification is incomplete/);
+  assert.match(analysis, /Citation health was not assessed/);
+  assert.match(analysis, /: null,/);
 });

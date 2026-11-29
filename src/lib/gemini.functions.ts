@@ -230,7 +230,10 @@ export const generateReportSummaryFn = createServerFn({ method: "POST" })
     const matches = (results.plagiarism?.matches ?? []).slice(0, 12);
     const grammarIssues = (results.grammar?.issues ?? []).slice(0, 20);
     const aiConfidence =
-      results.ai_detection?.confidence === "medium" ? "medium" : "low";
+      results.ai_detection?.confidence === "high" ||
+      results.ai_detection?.confidence === "medium"
+        ? results.ai_detection.confidence
+        : "low";
 
     const { generateReportSummary } = await import("@/lib/gemini.server");
     return generateReportSummary(
@@ -240,8 +243,9 @@ export const generateReportSummaryFn = createServerFn({ method: "POST" })
         aiScore: Number(row.ai_score ?? results.ai_detection?.score ?? 0),
         grammarScore: Number(row.grammar_score ?? results.grammar?.score ?? 0),
         citationScore:
-          citationStatus === "complete" && row.citation_score !== null
-            ? Number(row.citation_score ?? results.citations?.score ?? 0)
+          citationStatus === "complete" &&
+          (row.citation_score != null || results.citations?.score != null)
+            ? Number(row.citation_score ?? results.citations?.score)
             : null,
         citationStatus,
         aiConfidence,
