@@ -3,15 +3,17 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limiter.server";
 
+type AuthCtx = { userId: string };
+
 const GeminiOptsSchema = z.object({
   apiKey: z.string().optional(),
   model: z.string().optional(),
 });
 
 export const getGeminiStatusFn = createServerFn({ method: "POST" })
-  .inputValidator(z.object({}).optional())
+  .middleware([requireSupabaseAuth])
+  .validator((input) => z.object({}).optional().parse(input))
   .handler(async () => {
-    await requireSupabaseAuth();
     const { hasServerGeminiKey, DEFAULT_GEMINI_MODEL } = await import("@/lib/gemini.server");
     return {
       serverKeyConfigured: hasServerGeminiKey(),
@@ -20,9 +22,10 @@ export const getGeminiStatusFn = createServerFn({ method: "POST" })
   });
 
 export const testGeminiConnectionFn = createServerFn({ method: "POST" })
-  .inputValidator(GeminiOptsSchema)
-  .handler(async ({ data }) => {
-    const { userId } = await requireSupabaseAuth();
+  .middleware([requireSupabaseAuth])
+  .validator((input) => GeminiOptsSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const { userId } = context as unknown as AuthCtx;
     const rl = checkRateLimit(userId, RATE_LIMITS.QUEUE_PROCESS);
     if (!rl.isAllowed) throw new Error(rl.message ?? "Rate limit exceeded.");
 
@@ -49,9 +52,10 @@ const ImprovePaperSchema = z.object({
 });
 
 export const getPaperImprovementsFn = createServerFn({ method: "POST" })
-  .inputValidator(ImprovePaperSchema)
-  .handler(async ({ data }) => {
-    const { userId } = await requireSupabaseAuth();
+  .middleware([requireSupabaseAuth])
+  .validator((input) => ImprovePaperSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const { userId } = context as unknown as AuthCtx;
     const rl = checkRateLimit(userId, RATE_LIMITS.ANALYSIS_RUN);
     if (!rl.isAllowed) throw new Error(rl.message ?? "Rate limit exceeded.");
 
@@ -77,9 +81,10 @@ const HumanizeSchema = z.object({
 });
 
 export const humanizeTextFn = createServerFn({ method: "POST" })
-  .inputValidator(HumanizeSchema)
-  .handler(async ({ data }) => {
-    const { userId } = await requireSupabaseAuth();
+  .middleware([requireSupabaseAuth])
+  .validator((input) => HumanizeSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const { userId } = context as unknown as AuthCtx;
     const rl = checkRateLimit(userId, RATE_LIMITS.ANALYSIS_RUN);
     if (!rl.isAllowed) throw new Error(rl.message ?? "Rate limit exceeded.");
 
@@ -104,9 +109,10 @@ const FindReferencesSchema = z.object({
 });
 
 export const findReferencesFn = createServerFn({ method: "POST" })
-  .inputValidator(FindReferencesSchema)
-  .handler(async ({ data }) => {
-    const { userId } = await requireSupabaseAuth();
+  .middleware([requireSupabaseAuth])
+  .validator((input) => FindReferencesSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const { userId } = context as unknown as AuthCtx;
     const rl = checkRateLimit(userId, RATE_LIMITS.ANALYSIS_RUN);
     if (!rl.isAllowed) throw new Error(rl.message ?? "Rate limit exceeded.");
 
@@ -134,9 +140,10 @@ const ReportSummarySchema = z.object({
 });
 
 export const generateReportSummaryFn = createServerFn({ method: "POST" })
-  .inputValidator(ReportSummarySchema)
-  .handler(async ({ data }) => {
-    const { userId } = await requireSupabaseAuth();
+  .middleware([requireSupabaseAuth])
+  .validator((input) => ReportSummarySchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const { userId } = context as unknown as AuthCtx;
     const rl = checkRateLimit(userId, RATE_LIMITS.QUEUE_PROCESS);
     if (!rl.isAllowed) throw new Error(rl.message ?? "Rate limit exceeded.");
 
