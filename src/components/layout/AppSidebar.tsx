@@ -9,6 +9,8 @@ import {
   Database,
   Settings,
   CreditCard,
+  Wand2,
+  BookOpen,
 } from "lucide-react";
 import {
   Sidebar,
@@ -37,6 +39,11 @@ const mainItems = [
   { title: "Repository", url: "/repository", icon: Database },
 ] as const;
 
+const aiItems = [
+  { title: "AI Humanizer", url: "/humanizer", icon: Wand2 },
+  { title: "Reference Finder", url: "/references", icon: BookOpen },
+] as const;
+
 export function AppSidebar() {
   const { state } = useSidebar();
   const collapsed = state === "collapsed";
@@ -62,6 +69,24 @@ export function AppSidebar() {
             <SidebarGroupContent>
               <SidebarMenu>
                 {mainItems.map((item) => (
+                  <SidebarMenuItem key={item.title}>
+                    <SidebarMenuButton asChild isActive={isActive(item.url)} tooltip={item.title}>
+                      <Link to={item.url}>
+                        <item.icon className="h-4 w-4" />
+                        <span>{item.title}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+
+          <SidebarGroup>
+            <SidebarGroupLabel>AI Studio</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {aiItems.map((item) => (
                   <SidebarMenuItem key={item.title}>
                     <SidebarMenuButton asChild isActive={isActive(item.url)} tooltip={item.title}>
                       <Link to={item.url}>
