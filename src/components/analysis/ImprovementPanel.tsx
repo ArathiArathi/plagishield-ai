@@ -22,7 +22,7 @@ import type { PaperImprovementResult } from "@/lib/gemini.server";
 interface ImprovementPanelProps {
   documentId: string;
   documentName: string;
-  similarityScore: number;
+  similarityScore: number | null;
   documentText: string;
   matches: Array<{
     source?: string;
@@ -48,6 +48,10 @@ export function ImprovementPanel({
   const handleGenerate = async () => {
     if (!settings.enabled) {
       toast.error("Gemini AI is disabled in Settings > Gemini AI.");
+      return;
+    }
+    if (similarityScore === null) {
+      toast.error("Similarity is unavailable because no valid count or saved score exists.");
       return;
     }
     if (!documentText || documentText.trim().length < 20) {
@@ -86,7 +90,7 @@ export function ImprovementPanel({
     setTimeout(() => setCopiedIdx(null), 2000);
   };
 
-  const highRisk = similarityScore >= 15 || matches.length > 0;
+  const highRisk = similarityScore !== null && (similarityScore >= 15 || matches.length > 0);
 
   return (
     <div className="space-y-4">

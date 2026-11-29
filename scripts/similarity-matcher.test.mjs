@@ -1,7 +1,106 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { matchDocumentAgainstSources } from "../src/lib/similarity-matcher.server.ts";
-import { buildSegments } from "../src/components/analysis/analysis-shared.ts";
+import {
+  buildSegments,
+  resolvePercentScore,
+  resolveSimilarityPercent,
+  resolveSimilarityScore,
+} from "../src/components/analysis/analysis-shared.ts";
+
+test("resolves a mismatched stored score from supporting word counts", () => {
+  assert.equal(
+    resolveSimilarityPercent({
+      matchedWords: 25,
+      eligibleWords: 100,
+      nestedScore: 99,
+      storedScore: 80,
+    }),
+    25,
+  );
+  assert.equal(
+    resolveSimilarityPercent({
+      matchedWords: null,
+      eligibleWords: 0,
+      nestedScore: 42,
+      storedScore: 80,
+    }),
+    null,
+  );
+  assert.equal(
+    resolveSimilarityPercent({
+      matchedWords: 0,
+      eligibleWords: 0,
+      nestedScore: 42,
+      storedScore: 80,
+    }),
+    null,
+  );
+  assert.equal(
+    resolveSimilarityPercent({
+      matchedWords: 12,
+      eligibleWords: 10,
+      nestedScore: 42,
+      storedScore: 80,
+    }),
+    null,
+  );
+  assert.deepEqual(
+    resolveSimilarityScore({
+      matchedWords: 0,
+      eligibleWords: 0,
+      nestedScore: 42,
+      storedScore: 80,
+    }),
+    { percent: null, basis: "unavailable" },
+  );
+  assert.deepEqual(
+    resolveSimilarityScore({
+      matchedWords: null,
+      eligibleWords: 0,
+      nestedScore: 42,
+      storedScore: 80,
+    }),
+    { percent: null, basis: "unavailable" },
+  );
+  assert.deepEqual(
+    resolveSimilarityScore({
+      matchedWords: 25,
+      eligibleWords: 100,
+      nestedScore: 99,
+      storedScore: 80,
+    }),
+    { percent: 25, basis: "word-counts" },
+  );
+  assert.deepEqual(
+    resolveSimilarityScore({ nestedScore: 42, storedScore: 80 }),
+    { percent: 42, basis: "analysis-result" },
+  );
+  assert.deepEqual(
+    resolveSimilarityScore({ storedScore: 80 }),
+    { percent: 80, basis: "saved-score" },
+  );
+  assert.deepEqual(
+    resolveSimilarityScore({ matchedWords: 12, eligibleWords: 10, nestedScore: 42 }),
+    { percent: null, basis: "unavailable" },
+  );
+  assert.equal(
+    resolveSimilarityPercent({
+      matchedWords: null,
+      eligibleWords: null,
+      nestedScore: Number.NaN,
+      storedScore: null,
+    }),
+    null,
+  );
+});
+
+test("clamps finite score values and leaves unavailable scores empty", () => {
+  assert.equal(resolvePercentScore(108.4), 100);
+  assert.equal(resolvePercentScore(-2), 0);
+  assert.equal(resolvePercentScore(null), null);
+  assert.equal(resolvePercentScore(Number.NaN), null);
+});
 
 const phrase =
   "The proposed framework combines secure key management with mutual authentication across distributed services";

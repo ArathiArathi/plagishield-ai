@@ -68,6 +68,11 @@ export default defineConfig({
       functions: {
         maxDuration: 60,
       },
+      functionRules: {
+        "/api/cron/analysis-worker": {
+          maxDuration: 300,
+        },
+      },
     },
   } as any,
   plugins: [vite7RolldownCompat()],

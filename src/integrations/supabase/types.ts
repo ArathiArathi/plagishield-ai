@@ -11,6 +11,8 @@ export type Database = {
       analyses: {
         Row: {
           ai_score: number | null;
+          attempt_count: number;
+          ignore_references: boolean;
           citation_score: number | null;
           created_at: string;
           document_id: string;
@@ -27,6 +29,8 @@ export type Database = {
         };
         Insert: {
           ai_score?: number | null;
+          attempt_count?: number;
+          ignore_references?: boolean;
           citation_score?: number | null;
           created_at?: string;
           document_id: string;
@@ -43,6 +47,8 @@ export type Database = {
         };
         Update: {
           ai_score?: number | null;
+          attempt_count?: number;
+          ignore_references?: boolean;
           citation_score?: number | null;
           created_at?: string;
           document_id?: string;

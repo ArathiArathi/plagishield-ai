@@ -75,6 +75,70 @@ export const COMPOSITION_COLOR: Record<string, string> = {
 
 export type Segment = { text: string; highlight?: Highlight };
 
+export type SimilarityScoreBasis =
+  | "word-counts"
+  | "analysis-result"
+  | "saved-score"
+  | "unavailable";
+
+export const SIMILARITY_BASIS_LABEL: Record<SimilarityScoreBasis, string> = {
+  "word-counts": "Calculated from matched/eligible word counts",
+  "analysis-result": "Using the saved analysis score; word counts are unavailable",
+  "saved-score": "Using the saved score; count evidence is unavailable",
+  unavailable: "Unavailable; count and saved-score evidence are incomplete",
+};
+
+export function resolveWordCount(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+export function resolvePercentScore(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  return Math.round(Math.min(100, Math.max(0, value)));
+}
+
+/** Resolve a similarity percentage and identify which persisted evidence supported it. */
+export function resolveSimilarityScore({
+  matchedWords,
+  eligibleWords,
+  nestedScore,
+  storedScore,
+}: {
+  matchedWords?: unknown;
+  eligibleWords?: unknown;
+  nestedScore?: unknown;
+  storedScore?: unknown;
+}): { percent: number | null; basis: SimilarityScoreBasis } {
+  const matched = resolveWordCount(matchedWords);
+  const eligible = resolveWordCount(eligibleWords);
+
+  // An empty comparison denominator cannot support a 0% similarity result.
+  if (eligible === 0) return { percent: null, basis: "unavailable" };
+
+  if (matched !== null && eligible !== null) {
+    if (matched > eligible) return { percent: null, basis: "unavailable" };
+    return {
+      percent: Math.round((100 * matched) / eligible),
+      basis: "word-counts",
+    };
+  }
+
+  const analysisScore = resolvePercentScore(nestedScore);
+  if (analysisScore !== null) return { percent: analysisScore, basis: "analysis-result" };
+
+  const savedScore = resolvePercentScore(storedScore);
+  if (savedScore !== null) return { percent: savedScore, basis: "saved-score" };
+
+  return { percent: null, basis: "unavailable" };
+}
+
+/** Resolve a safe, display-ready similarity percentage without manufacturing a score. */
+export function resolveSimilarityPercent(
+  input: Parameters<typeof resolveSimilarityScore>[0],
+): number | null {
+  return resolveSimilarityScore(input).percent;
+}
+
 /** Split the original text at every annotation boundary without dropping overlaps. */
 export function buildSegments(text: string, highlights: Highlight[]): Segment[] {
   const valid = highlights

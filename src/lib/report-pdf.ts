@@ -1,6 +1,13 @@
 /* eslint-disable no-control-regex */
 import { jsPDF } from "jspdf";
-import { buildSegments, type Highlight } from "@/components/analysis/analysis-shared";
+import {
+  buildSegments,
+  resolvePercentScore,
+  resolveWordCount,
+  SIMILARITY_BASIS_LABEL,
+  type Highlight,
+  type SimilarityScoreBasis,
+} from "@/components/analysis/analysis-shared";
 
 /* ------------------------------------------------------------------ types */
 
@@ -96,9 +103,10 @@ export type ReportInput = {
   docType?: string | null;
   authorName?: string | null;
   paperTitle?: string | null;
-  similarity: number;
-  ai?: number;
-  grammar?: number;
+  similarity: number | null;
+  similarityBasis?: SimilarityScoreBasis;
+  ai?: number | null;
+  grammar?: number | null;
   citation?: number | null;
   results: ReportResults;
 };
@@ -344,7 +352,10 @@ function documentBlock(ctx: Ctx, input: ReportInput) {
     ],
     ["Analysis reference ID", refId],
     ["Analysis engine", input.results.meta?.engine_version || "Not recorded"],
-    ["Word count", Number(input.results.meta?.words ?? 0).toLocaleString()],
+    [
+      "Word count",
+      resolveWordCount(input.results.meta?.words)?.toLocaleString() ?? "Unavailable",
+    ],
     ["Extracted text", input.results.meta?.extraction || "Not recorded"],
     ["Analysis generated", input.generatedAt || "Not recorded"],
   ];
@@ -522,7 +533,7 @@ export function buildSourceIndexMap(input: ReportInput): SourceIndexMap {
       index,
       source: m.source || `Matched Source #${index}`,
       url: m.url,
-      similarity: Number(m.similarity ?? 0),
+      similarity: resolvePercentScore(m.similarity) ?? -1,
       domain: m.domain,
       snippet: m.snippet,
       matched_snippet: m.matched_snippet,
@@ -560,7 +571,7 @@ function resolveHighlightSource(
       index: nextIdx,
       source: h.source || "Retrieved external source",
       url: h.url,
-      similarity: Number(h.score ?? 100),
+      similarity: resolvePercentScore(h.score) ?? -1,
       snippet: h.text,
       matched_snippet: h.matched_snippet,
       type: h.note,
@@ -591,15 +602,17 @@ function compositionSection(ctx: Ctx, input: ReportInput) {
     ],
     slices.map((slice) => [
       slice.category,
-      `${Number(slice.percent ?? 0).toFixed(1)}%`,
-      Number(slice.words ?? 0).toLocaleString(),
+      `${resolvePercentScore(slice.percent)?.toFixed(1) ?? "N/A"}%`,
+      resolveWordCount(slice.words)?.toLocaleString() ?? "N/A",
     ]),
   );
-  const excluded = Number(input.results.plagiarism?.excluded_words ?? 0);
-  const eligible = Number(input.results.plagiarism?.eligible_words ?? 0);
+  const excluded = resolveWordCount(input.results.plagiarism?.excluded_words);
+  const eligible = resolveWordCount(input.results.plagiarism?.eligible_words);
   paragraph(
     ctx,
-    `${eligible.toLocaleString()} words were included in the comparison. ${excluded.toLocaleString()} words in clearly quoted passages, inline citation markers or the detected reference section were excluded from the score.`,
+    eligible === null
+      ? "The eligible-word count is unavailable. Excluded word counts are also shown as unavailable when not recorded."
+      : `${eligible.toLocaleString()} words were included in the comparison. ${excluded === null ? "The excluded-word count is unavailable" : `${excluded.toLocaleString()} words`} in clearly quoted passages, inline citation markers or the detected reference section were excluded from the score.`,
     { size: 7.5, color: MUTED },
   );
 }
@@ -920,7 +933,9 @@ function matchedSourcesIndexSection(
     // Overlap % & words (right aligned)
     doc.setTextColor(...match.palette.primary);
     doc.setFont("helvetica", "bold").setFontSize(8);
-    const statsText = `${match.similarity.toFixed(1)}% overlap · ${Number(match.matched_words ?? 0).toLocaleString()} words`;
+    const overlap = match.similarity >= 0 ? `${match.similarity.toFixed(1)}% overlap` : "Overlap unavailable";
+    const matchedWords = resolveWordCount(match.matched_words);
+    const statsText = `${overlap} · ${matchedWords === null ? "word count unavailable" : `${matchedWords.toLocaleString()} words`}`;
     doc.text(statsText, W - M - 3, cardY + 5.3, { align: "right" });
 
     ctx.y = cardY + 11.5;
@@ -1035,15 +1050,26 @@ function similaritySection(ctx: Ctx, input: ReportInput, sourceMap: SourceIndexM
   const plagiarism = input.results.plagiarism ?? {};
   const matches = sourceMap.matches;
   sectionTitle(ctx, "Similarity Overview & Matched Sources Summary");
-  const eligible = Number(plagiarism.eligible_words ?? input.results.meta?.words ?? 0);
-  const matched = Number(plagiarism.matched_words ?? 0);
+  const eligible = resolveWordCount(plagiarism.eligible_words);
+  const matched = resolveWordCount(plagiarism.matched_words);
+  const countSummary =
+    eligible === 0
+      ? "no eligible compared words were available"
+      : matched !== null && eligible !== null
+        ? `${matched.toLocaleString()} of ${eligible.toLocaleString()} compared words`
+        : "matched/eligible word counts unavailable";
+  const basis = input.similarityBasis
+    ? SIMILARITY_BASIS_LABEL[input.similarityBasis]
+    : "The score source was not recorded for this report.";
   paragraph(
     ctx,
-    `Observed similarity: ${Number(input.similarity ?? 0)}% of the compared text (${matched.toLocaleString()} of ${eligible.toLocaleString()} words). This is a text-overlap measure, not an institutional plagiarism verdict.`,
+    input.similarity === null || input.similarity === undefined
+      ? `Observed similarity: unavailable (${countSummary}). ${basis}. This is a text-overlap measure, not an institutional plagiarism verdict.`
+      : `Observed similarity: ${Number(input.similarity)}% of the compared text (${countSummary}). ${basis}. This is a text-overlap measure, not an institutional plagiarism verdict.`,
   );
   paragraph(
     ctx,
-    `${matches.length} external source record(s) contained verbatim passage matches. In-text numbered badges correspond to each source in the index below.`,
+    `${matches.length} external source record(s) contained verbatim passage matches. Per-source percentages are overlapping portions of the document and are not additive; the overall percentage is the union of deduplicated matched word ranges across sources. In-text numbered badges correspond to each source in the index below.`,
     { size: 8, color: MUTED },
   );
 
@@ -1067,8 +1093,8 @@ function similaritySection(ctx: Ctx, input: ReportInput, sourceMap: SourceIndexM
         String(match.index),
         [match.source, match.domain ? `(${match.domain})` : ""].filter(Boolean).join(" "),
         match.url || match.provider || "Academic Web Corpus",
-        Number(match.matched_words ?? 0).toLocaleString(),
-        `${Number(match.similarity ?? 0).toFixed(1)}%`,
+        resolveWordCount(match.matched_words)?.toLocaleString() ?? "N/A",
+        match.similarity >= 0 ? `${match.similarity.toFixed(1)}% overlap` : "Unavailable",
       ]),
     );
   }
@@ -1106,6 +1132,15 @@ function limitationsSection(ctx: Ctx, input: ReportInput) {
 function aiSection(ctx: Ctx, input: ReportInput) {
   const detection = input.results.ai_detection ?? {};
   sectionTitle(ctx, "Writing-pattern review (experimental)");
+  const aiScore = resolvePercentScore(input.ai);
+  if (aiScore === null) {
+    paragraph(
+      ctx,
+      "Writing-pattern score unavailable. No validated AI authorship result was produced; any passages below remain experimental and must not be treated as evidence.",
+    );
+  } else {
+    paragraph(ctx, `Saved experimental writing-pattern signal: ${aiScore}%.`);
+  }
   paragraph(
     ctx,
     `Detector confidence recorded for this run: ${detection.confidence ?? "not recorded"}. This feature is not a validated authorship detector and does not provide a reliable probability that text was written by AI.`,
@@ -1131,7 +1166,13 @@ function aiSection(ctx: Ctx, input: ReportInput) {
 
 function grammarSection(ctx: Ctx, input: ReportInput) {
   const issues = input.results.grammar?.issues ?? [];
+  const grammarScore = resolvePercentScore(input.grammar);
   sectionTitle(ctx, "Grammar & Language Review");
+  if (grammarScore === null) {
+    paragraph(ctx, "Grammar quality score unavailable. Issue findings, if present, are still shown without a calibrated quality score.");
+  } else {
+    paragraph(ctx, `Saved grammar quality score: ${grammarScore}%. Higher means fewer detected issues.`);
+  }
   paragraph(
     ctx,
     `${issues.length} language issue(s) were returned by the enabled grammar service. This is an issue count, not a calibrated writing-quality score.`,
@@ -1164,8 +1205,8 @@ function grammarSection(ctx: Ctx, input: ReportInput) {
 
 function citationSection(ctx: Ctx, input: ReportInput) {
   const citations = input.results.citations ?? {};
-  const total = Number(citations.total ?? 0);
-  const verified = Number(citations.verified ?? 0);
+  const total = resolveWordCount(citations.total);
+  const verified = resolveWordCount(citations.verified);
   const issues = citations.issues ?? [];
   const status = citations.status;
   sectionTitle(ctx, "Reference Lookup");
@@ -1178,6 +1219,8 @@ function citationSection(ctx: Ctx, input: ReportInput) {
     );
   } else if (status === "no_references" || total === 0) {
     paragraph(ctx, "No reference entries could be parsed from a clearly identified bibliography section. Citation health was not assessed.");
+  } else if (total === null || verified === null) {
+    paragraph(ctx, "Citation lookup counts were unavailable, so no citation-health score or count-based assessment is reported.");
   } else {
     paragraph(
       ctx,
@@ -1318,9 +1361,12 @@ function drawScoreCards(ctx: Ctx, input: ReportInput) {
   const cardW = (W - 2 * M - 3 * gap) / 4;
   const cardH = 22;
 
-  const sim = Math.min(100, Math.max(0, Number(input.similarity ?? 0)));
-  const ai = Math.min(100, Math.max(0, Number(input.ai ?? 0)));
-  const gram = Math.min(100, Math.max(0, Number(input.grammar ?? 0)));
+  const similarityAssessed = input.similarity !== null && input.similarity !== undefined && Number.isFinite(Number(input.similarity));
+  const aiAssessed = input.ai !== null && input.ai !== undefined && Number.isFinite(Number(input.ai));
+  const gramAssessed = input.grammar !== null && input.grammar !== undefined && Number.isFinite(Number(input.grammar));
+  const sim = similarityAssessed ? Math.min(100, Math.max(0, Number(input.similarity))) : 0;
+  const ai = aiAssessed ? Math.min(100, Math.max(0, Number(input.ai))) : 0;
+  const gram = gramAssessed ? Math.min(100, Math.max(0, Number(input.grammar))) : 0;
   const citationAssessed = input.citation !== null && input.citation !== undefined;
   const cit = citationAssessed ? Math.min(100, Math.max(0, Number(input.citation))) : 0;
 
@@ -1332,19 +1378,19 @@ function drawScoreCards(ctx: Ctx, input: ReportInput) {
   }> = [
     {
       label: "Similarity Index",
-      value: `${sim.toFixed(1)}%`,
+      value: similarityAssessed ? `${sim.toFixed(1)}%` : "N/A",
       pct: sim,
       color: sim >= 25 ? [220, 38, 38] : sim >= 12 ? [217, 119, 6] : [16, 185, 129],
     },
     {
       label: "AI Pattern Signal",
-      value: `${ai.toFixed(1)}%`,
+      value: aiAssessed ? `${ai.toFixed(1)}%` : "N/A",
       pct: ai,
       color: ai >= 40 ? [217, 119, 6] : [79, 70, 229],
     },
     {
       label: "Grammar Score",
-      value: `${gram.toFixed(0)}%`,
+      value: gramAssessed ? `${gram.toFixed(0)}%` : "N/A",
       pct: gram,
       color: gram >= 80 ? [5, 150, 105] : [2, 132, 199],
     },
@@ -1375,7 +1421,11 @@ function drawScoreCards(ctx: Ctx, input: ReportInput) {
     doc.text(c.value, x + 3, y + 14.5);
 
     // Do not draw a zero-like bar for a metric that was not assessed.
-    const metricAssessed = idx !== 3 || citationAssessed;
+    const metricAssessed =
+      (idx === 0 && similarityAssessed) ||
+      (idx === 1 && aiAssessed) ||
+      (idx === 2 && gramAssessed) ||
+      (idx === 3 && citationAssessed);
     if (metricAssessed) {
       const barW = cardW - 6;
       doc.setFillColor(226, 232, 240);
@@ -1393,8 +1443,27 @@ function drawScoreCards(ctx: Ctx, input: ReportInput) {
 
 function drawCompositionDonutChart(ctx: Ctx, input: ReportInput) {
   const { doc } = ctx;
-  const rawSlices = (input.results.composition ?? []).filter((s) => s && s.words >= 0);
-  const sim = Math.min(100, Math.max(0, Number(input.similarity ?? 0)));
+  const rawSlices = (input.results.composition ?? [])
+    .map((s) => ({
+      category: s.category,
+      percent: resolvePercentScore(s.percent),
+      words: resolveWordCount(s.words),
+    }))
+    .filter((s) => s.percent !== null && s.percent > 0);
+  const sim =
+    input.similarity !== null &&
+    input.similarity !== undefined &&
+    Number.isFinite(Number(input.similarity))
+      ? Math.min(100, Math.max(0, Number(input.similarity)))
+      : 0;
+  const similarityUnavailable =
+    input.similarity === null || input.similarity === undefined || !Number.isFinite(Number(input.similarity));
+  if (rawSlices.length === 0 && similarityUnavailable) {
+    ensure(ctx, 20);
+    sectionTitle(ctx, "Document Composition");
+    paragraph(ctx, "Composition data unavailable; no similarity or word-count evidence was available to construct a breakdown.");
+    return;
+  }
   const slices =
     rawSlices.length > 0
       ? rawSlices
@@ -1468,7 +1537,7 @@ function drawCompositionDonutChart(ctx: Ctx, input: ReportInput) {
     doc.text(sanitizePdfText(s.category), lx + 5.5, ly);
     doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(...MUTED);
     const metaStr =
-      s.words > 0
+      s.words !== null && s.words > 0
         ? `${Number(s.percent ?? 0).toFixed(1)}% (${Number(s.words).toLocaleString()} words)`
         : `${Number(s.percent ?? 0).toFixed(1)}%`;
     doc.text(metaStr, W - M - 5, ly, { align: "right" });
@@ -1495,7 +1564,10 @@ function drawSourceBarChart(ctx: Ctx, sourceMap: SourceIndexMap) {
   doc.setFont("helvetica", "bold").setFontSize(8.5).setTextColor(...NAVY);
   doc.text("Top Matched Sources Distribution (% Overlap)", M + 4, boxY + 6);
 
-  const maxSim = Math.max(10, ...matches.map((m) => Number(m.similarity ?? 0)));
+  const maxSim = Math.max(
+    10,
+    ...matches.map((m) => (m.similarity >= 0 ? m.similarity : 0)),
+  );
   const labelW = 68;
   const barMaxW = W - 2 * M - labelW - 32;
   let ry = boxY + 13;
@@ -1514,12 +1586,18 @@ function drawSourceBarChart(ctx: Ctx, sourceMap: SourceIndexMap) {
     const barX = M + labelW;
     doc.setFillColor(226, 232, 240);
     doc.roundedRect(barX, ry - 2.8, barMaxW, 3.6, 0.8, 0.8, "F");
-    const w = Math.max(2, (Number(m.similarity ?? 0) / maxSim) * barMaxW);
+    const safeSimilarity = m.similarity >= 0 ? m.similarity : null;
+    const w = safeSimilarity === null ? 0 : Math.max(2, (safeSimilarity / maxSim) * barMaxW);
     doc.setFillColor(...m.palette.primary);
-    doc.roundedRect(barX, ry - 2.8, w, 3.6, 0.8, 0.8, "F");
+    if (w > 0) doc.roundedRect(barX, ry - 2.8, w, 3.6, 0.8, 0.8, "F");
 
     doc.setFont("helvetica", "bold").setFontSize(7.5).setTextColor(...m.palette.primary);
-    doc.text(`${Number(m.similarity ?? 0).toFixed(1)}%`, W - M - 4, ry, { align: "right" });
+    doc.text(
+      safeSimilarity === null ? "N/A" : `${safeSimilarity.toFixed(1)}%`,
+      W - M - 4,
+      ry,
+      { align: "right" },
+    );
     ry += 8.2;
   });
 

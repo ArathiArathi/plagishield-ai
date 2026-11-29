@@ -32,6 +32,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useWorkspaceData, type AnalysisRow } from "@/hooks/use-workspace-data";
+import { resolveSimilarityPercent } from "@/components/analysis/analysis-shared";
 
 export const Route = createFileRoute("/analytics")({
   head: () => ({
@@ -104,12 +105,18 @@ function AnalyticsPage() {
     return completed.map((analysis) => {
       const document = documents.find((item) => item.id === analysis.document_id);
       const result = (analysis.results ?? {}) as SavedResults;
-      const sim = Math.round(Number(analysis.similarity_score ?? result.plagiarism?.score ?? 0));
+      const resolved = resolveSimilarityPercent({
+        matchedWords: result.plagiarism?.matched_words,
+        eligibleWords: result.plagiarism?.eligible_words,
+        nestedScore: result.plagiarism?.score,
+        storedScore: analysis.similarity_score,
+      });
+      const sim = resolved;
       return {
         analysis,
         documentName: document?.name ?? "Untitled Document",
         documentId: analysis.document_id,
-        similarity: isNaN(sim) ? 0 : sim,
+        similarity: sim,
         sourceMatches: result.plagiarism?.matches?.length ?? 0,
         matchedWords: Math.max(0, Math.round(Number(result.plagiarism?.matched_words ?? 0))),
         comparedWords: Math.max(0, Math.round(Number(result.plagiarism?.eligible_words ?? 0))),
@@ -135,12 +142,12 @@ function AnalyticsPage() {
 
   // Chart Data: Similarity Bar Chart
   const similarityChartData = useMemo(() => {
-    return rows.slice(-10).map((r) => ({
+    return rows.slice(-10).filter((r) => r.similarity !== null).map((r) => ({
       name: r.documentName.length > 18 ? `${r.documentName.slice(0, 16)}…` : r.documentName,
       fullName: r.documentName,
-      similarity: r.similarity,
+      similarity: r.similarity as number,
       matchedWords: r.matchedWords,
-      fill: getSimilarityColor(r.similarity),
+      fill: getSimilarityColor(r.similarity as number),
     }));
   }, [rows]);
 
@@ -171,9 +178,9 @@ function AnalyticsPage() {
       const matchesSearch = row.documentName.toLowerCase().includes(searchQuery.toLowerCase());
       if (!matchesSearch) return false;
 
-      if (riskFilter === "low") return row.similarity < 15;
-      if (riskFilter === "moderate") return row.similarity >= 15 && row.similarity <= 30;
-      if (riskFilter === "high") return row.similarity > 30;
+      if (riskFilter === "low") return row.similarity !== null && row.similarity < 15;
+      if (riskFilter === "moderate") return row.similarity !== null && row.similarity >= 15 && row.similarity <= 30;
+      if (riskFilter === "high") return row.similarity !== null && row.similarity > 30;
       return true;
     });
   }, [rows, searchQuery, riskFilter]);
@@ -525,9 +532,13 @@ function AnalyticsPage() {
                     <td className="px-3 py-3.5 text-right">
                       <Badge
                         variant="secondary"
-                        className={`font-semibold border text-xs px-2 py-0.5 ${getSimilarityBadgeClass(row.similarity)}`}
+                        className={`font-semibold border text-xs px-2 py-0.5 ${
+                          row.similarity === null
+                            ? "text-muted-foreground bg-muted border-border"
+                            : getSimilarityBadgeClass(row.similarity)
+                        }`}
                       >
-                        {row.similarity}%
+                        {row.similarity === null ? "N/A" : `${row.similarity}%`}
                       </Badge>
                     </td>
                     <td className="px-3 py-3.5 text-right tabular-nums text-foreground">

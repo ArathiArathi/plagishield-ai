@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useWorkspaceData } from "@/hooks/use-workspace-data";
-import { useAnalysisQueue } from "@/hooks/use-analysis-queue";
+import { resolveSimilarityPercent } from "@/components/analysis/analysis-shared";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({
@@ -20,6 +20,7 @@ export const Route = createFileRoute("/dashboard")({
 
 type PlagiarismResults = {
   plagiarism?: {
+    score?: number;
     matched_words?: number;
     eligible_words?: number;
     matches?: Array<{ source?: string; url?: string; snippet?: string; similarity?: number }>;
@@ -28,7 +29,6 @@ type PlagiarismResults = {
 
 function DashboardPage() {
   const { data, isPending } = useWorkspaceData();
-  useAnalysisQueue();
 
   const documents = data?.documents ?? [];
   const analyses = data?.analyses ?? [];
@@ -152,7 +152,12 @@ function DashboardPage() {
                   const result = (analysis?.results ?? {}) as PlagiarismResults;
                   const matchCount = result.plagiarism?.matches?.length ?? 0;
                   const state = analysis?.status ?? document.status;
-                  const sim = Math.round(Number(analysis?.similarity_score ?? 0));
+                  const sim = resolveSimilarityPercent({
+                    matchedWords: result.plagiarism?.matched_words,
+                    eligibleWords: result.plagiarism?.eligible_words,
+                    nestedScore: result.plagiarism?.score,
+                    storedScore: analysis?.similarity_score,
+                  });
                   return (
                     <li key={document.id}>
                       <Link
@@ -177,14 +182,16 @@ function DashboardPage() {
                             <Badge
                               variant="secondary"
                               className={`font-semibold border text-xs px-2 py-0.5 ${
-                                sim < 15
+                                sim === null
+                                  ? "text-muted-foreground bg-muted border-border"
+                                  : sim < 15
                                   ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
                                   : sim <= 30
                                     ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30"
                                     : "bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/30"
                               }`}
                             >
-                              {sim}% similarity
+                              {sim === null ? "Similarity unavailable" : `${sim}% similarity`}
                             </Badge>
                           ) : (
                             <Badge variant="outline">{state}</Badge>

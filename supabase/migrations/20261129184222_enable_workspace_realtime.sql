@@ -11,7 +11,7 @@ begin
   ) then
     alter publication supabase_realtime add table public.analyses;
   end;
-end
+end;
 $$;
 
 do $$
@@ -25,5 +25,5 @@ begin
   ) then
     alter publication supabase_realtime add table public.documents;
   end;
-end
+end;
 $$;

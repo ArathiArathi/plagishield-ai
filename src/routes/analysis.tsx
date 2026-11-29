@@ -39,7 +39,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Progress } from "@/components/ui/progress";
 import { useWorkspaceData } from "@/hooks/use-workspace-data";
-import { useAnalysisQueue } from "@/hooks/use-analysis-queue";
 import { secureUserCache } from "@/lib/cache/secure-cache";
 import { runAnalysis } from "@/lib/analysis.functions";
 import { HighlightedDocument } from "@/components/analysis/HighlightedDocument";
@@ -47,7 +46,15 @@ import { CompositionChart } from "@/components/analysis/CompositionChart";
 import { IssueList } from "@/components/analysis/IssueList";
 import { EvidencePanel } from "@/components/analysis/EvidencePanel";
 
-import type { CompositionSlice, Highlight, IssueItem } from "@/components/analysis/analysis-shared";
+import {
+  resolvePercentScore,
+  resolveSimilarityScore,
+  resolveWordCount,
+  SIMILARITY_BASIS_LABEL,
+  type CompositionSlice,
+  type Highlight,
+  type IssueItem,
+} from "@/components/analysis/analysis-shared";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/analysis")({
@@ -137,7 +144,6 @@ function AnalysisPage() {
   const queryClient = useQueryClient();
   const runAnalysisFn = useServerFn(runAnalysis);
   const { data, isPending } = useWorkspaceData();
-  const { drain: drainQueue } = useAnalysisQueue({ autoStart: true });
   const [tab, setTab] = useState("highlights");
   const [rerunning, setRerunning] = useState(false);
   const [ignoreReferences, setIgnoreReferences] = useState(true);
@@ -167,6 +173,12 @@ function AnalysisPage() {
   const handleDownloadPdf = async () => {
     if (!selectedDoc || !analysis) return;
     try {
+      const reportSimilarity = resolveSimilarityScore({
+        matchedWords: results.plagiarism?.matched_words,
+        eligibleWords: results.plagiarism?.eligible_words,
+        nestedScore: results.plagiarism?.score,
+        storedScore: analysis.similarity_score,
+      });
       const reportInput: ReportInput = {
         documentName: selectedDoc.name,
         fileType: selectedDoc.file_type,
@@ -178,13 +190,16 @@ function AnalysisPage() {
         docType: selectedDoc.doc_type,
         authorName: selectedDoc.author_name,
         paperTitle: selectedDoc.paper_title,
-        similarity: Math.round(Number(analysis.similarity_score ?? 0)),
-        ai: Math.round(Number(analysis.ai_score ?? 0)),
-        grammar: Math.round(Number(analysis.grammar_score ?? 0)),
+        similarity: reportSimilarity.percent,
+        similarityBasis: reportSimilarity.basis,
+        ai: resolvePercentScore(analysis.ai_score ?? results.ai_detection?.score),
+        grammar: resolvePercentScore(analysis.grammar_score ?? results.grammar?.score),
         citation:
-          results.citations?.status === "complete" ||
-          (!results.citations?.status && analysis.citation_score !== null && analysis.citation_score !== undefined)
-            ? Math.round(Number(analysis.citation_score ?? results.citations?.score ?? 0))
+          results.citations?.status === "complete"
+            ? (() => {
+                const score = analysis.citation_score ?? results.citations?.score;
+                return resolvePercentScore(score);
+              })()
             : null,
         results: results as ReportInput["results"],
       };
@@ -238,9 +253,13 @@ function AnalysisPage() {
           versionId: version.id,
           ignoreReferences,
         },
-      })) as { ok: boolean; error?: string; retryAfter?: number };
+      })) as { ok: boolean; queued?: boolean; error?: string; retryAfter?: number };
       if (!res.ok) throw new Error(res.error ?? "Analysis failed");
-      toast.success("Analysis complete");
+      toast.success(
+        res.queued
+          ? "Analysis queued. The scheduled worker will process it, normally within one minute."
+          : "Analysis is already running.",
+      );
     } catch (e) {
       const message = e instanceof Error ? e.message : "Could not run analysis";
       if (/504|gateway timeout|timed out/i.test(message)) {
@@ -296,7 +315,35 @@ function AnalysisPage() {
     );
   }
 
-  const similarity = Math.round(Number(analysis?.similarity_score ?? 0));
+  const similarityResolution = resolveSimilarityScore({
+    matchedWords: results.plagiarism?.matched_words,
+    eligibleWords: results.plagiarism?.eligible_words,
+    nestedScore: results.plagiarism?.score,
+    storedScore: analysis?.similarity_score,
+  });
+  const similarity = similarityResolution.percent;
+  const matchedWordCount = resolveWordCount(results.plagiarism?.matched_words);
+  const eligibleWordCount = resolveWordCount(results.plagiarism?.eligible_words);
+  const similarityCountSummary =
+    eligibleWordCount === 0
+      ? "No eligible compared words were available for this similarity score."
+      : matchedWordCount !== null && eligibleWordCount !== null
+        ? `${matchedWordCount.toLocaleString()} of ${eligibleWordCount.toLocaleString()} compared words matched retrieved source text.`
+        : "Matched and eligible word counts are unavailable for an exact count-based score.";
+  const similarityTabCountSummary =
+    eligibleWordCount === 0
+      ? "No eligible compared words were available for this analysis."
+      : `${matchedWordCount === null ? "Matched word count unavailable" : `${matchedWordCount.toLocaleString()} matched words`}${
+          eligibleWordCount === null
+            ? "; compared word count unavailable."
+            : ` out of ${eligibleWordCount.toLocaleString()} compared words.`
+        }`;
+  const aiScore = resolvePercentScore(analysis?.ai_score ?? results.ai_detection?.score);
+  const grammarScore = resolvePercentScore(analysis?.grammar_score ?? results.grammar?.score);
+  const citationScore =
+    results.citations?.status === "complete"
+      ? resolvePercentScore(analysis?.citation_score ?? results.citations.score)
+      : null;
   const status = rerunning ? "processing" : (analysis?.status ?? "pending");
   const isProcessing = rerunning || status === "processing";
 
@@ -442,18 +489,13 @@ function AnalysisPage() {
                   {status === "processing"
                     ? "Searching connected public indexes. Results depend on the records returned."
                     : status === "pending"
-                      ? "Waiting for the queue worker to begin execution."
+                    ? "Queued for the scheduled worker, normally within one minute. Progress will update automatically while this page remains open."
                       : status === "failed"
                         ? (analysis?.error ?? "An unexpected error occurred during processing.")
                         : "Click 'Run Analysis' to process this document."}
                 </p>
               </div>
             </div>
-            {status === "pending" && (
-              <Button size="sm" variant="outline" onClick={() => void drainQueue()}>
-                Process queue now
-              </Button>
-            )}
             {status === "failed" && (
               <Button size="sm" onClick={handleRerun}>
                 Retry Analysis
@@ -566,17 +608,70 @@ function AnalysisPage() {
               <div className="rounded-md border border-border bg-muted/20 p-4">
                 <div className="flex items-baseline gap-2">
                   <span className="text-4xl font-semibold tracking-tight text-foreground">
-                    {similarity}%
+                    {similarity === null ? "N/A" : `${similarity}%`}
                   </span>
                   <span className="text-sm text-muted-foreground">observed similarity</span>
                 </div>
                 <p className="mt-2 text-xs leading-5 text-muted-foreground">
-                  {Number(results.plagiarism?.matched_words ?? 0).toLocaleString()} of{" "}
-                  {Number(
-                    results.plagiarism?.eligible_words ?? results.meta?.words ?? 0,
-                  ).toLocaleString()}{" "}
-                  compared words matched retrieved source text. This is not a plagiarism verdict.
+                  {similarityCountSummary} This is not a plagiarism verdict.
                 </p>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  Score basis: {SIMILARITY_BASIS_LABEL[similarityResolution.basis]}.
+                </p>
+                {similarity !== null && (
+                  <Progress
+                    value={similarity}
+                    className="mt-3 h-2"
+                    aria-label={`Observed similarity ${similarity}%`}
+                  />
+                )}
+              </div>
+              <div className="mt-4 grid gap-2 sm:grid-cols-3">
+                {[
+                  {
+                    label: "Writing-pattern signal",
+                    score: aiScore,
+                    explanation:
+                      aiScore === null
+                        ? "Unavailable; no saved pattern score was produced. Any signal is experimental, not proof of authorship."
+                        : "Experimental signal only; it cannot establish authorship, and human and AI-assisted writing can overlap.",
+                  },
+                  {
+                    label: "Grammar quality",
+                    score: grammarScore,
+                    explanation:
+                      grammarScore === null
+                        ? "Unavailable; no saved grammar quality score was produced."
+                        : "Higher means fewer issues detected by the enabled checker.",
+                  },
+                  {
+                    label: "Citation verification",
+                    score: citationScore,
+                    explanation:
+                      results.citations?.status === "complete"
+                        ? `${resolveWordCount(results.citations.verified)?.toLocaleString() ?? "N/A"} of ${resolveWordCount(results.citations.total)?.toLocaleString() ?? "N/A"} parsed reference titles matched connected indexes; this is not a full bibliographic audit.`
+                        : results.citations?.status === "partial"
+                          ? "Lookup coverage was partial; citation health is unavailable."
+                          : results.citations?.status === "no_references"
+                            ? "No references were parsed; citation health is unavailable."
+                            : "Lookup was unavailable; no citation-health score is reported.",
+                  },
+                ].map(({ label, score, explanation }) => (
+                  <div key={label} className="rounded-md border border-border p-3">
+                    <p className="text-xs font-medium text-foreground">{label}</p>
+                    <p className="mt-1 text-lg font-semibold text-foreground">
+                      {score === null ? "N/A" : `${score}%`}
+                    </p>
+                    {score !== null && (
+                      <Progress
+                        value={score}
+                        className="mt-2 h-1.5"
+                        aria-label={`${label} ${score}%`}
+                      />
+                    )}
+                    <p className="mt-2 text-xs leading-5 text-muted-foreground">{explanation}</p>
+                  </div>
+                ))}
               </div>
               <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
                 <div className="rounded-md border border-border p-3">
@@ -586,7 +681,8 @@ function AnalysisPage() {
                 <div className="rounded-md border border-border p-3">
                   <p className="text-xs text-muted-foreground">Excluded words</p>
                   <p className="mt-1 text-xl font-semibold">
-                    {Number(results.plagiarism?.excluded_words ?? 0).toLocaleString()}
+                    {resolveWordCount(results.plagiarism?.excluded_words)?.toLocaleString() ??
+                      "N/A"}
                   </p>
                 </div>
               </div>
@@ -604,66 +700,69 @@ function AnalysisPage() {
 
             <Card className="p-5 min-w-0 overflow-hidden">
               <Tabs value={tab} onValueChange={setTab} className="min-w-0">
-                <TabsList className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 h-auto w-full gap-1.5 bg-transparent p-0">
+                <TabsList
+                  aria-label="Analysis sections"
+                  className="flex h-auto w-full justify-start gap-1.5 overflow-x-auto bg-transparent p-0 pb-1"
+                >
                   <TabsTrigger
                     value="highlights"
-                    className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
+                    className="flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
                   >
                     <Highlighter className="h-3.5 w-3.5 shrink-0" />
                     Highlights
                   </TabsTrigger>
                   <TabsTrigger
                     value="evidence"
-                    className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
+                    className="flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
                   >
                     <Quote className="h-3.5 w-3.5 shrink-0" />
                     Evidence
                   </TabsTrigger>
                   <TabsTrigger
                     value="issues"
-                    className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
+                    className="flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
                   >
                     <ListChecks className="h-3.5 w-3.5 shrink-0" />
                     Issues
                   </TabsTrigger>
                   <TabsTrigger
                     value="plagiarism"
-                    className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
+                    className="flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
                   >
                     <FileText className="h-3.5 w-3.5 shrink-0" />
                     Text similarity
                   </TabsTrigger>
                   <TabsTrigger
                     value="ai"
-                    className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
+                    className="flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
                   >
                     <Sparkles className="h-3.5 w-3.5 shrink-0" />
                     Writing patterns
                   </TabsTrigger>
                   <TabsTrigger
                     value="grammar"
-                    className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
+                    className="flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
                   >
                     <Check className="h-3.5 w-3.5 shrink-0" />
                     Grammar
                   </TabsTrigger>
                   <TabsTrigger
                     value="citation"
-                    className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
+                    className="flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
                   >
                     <BookOpen className="h-3.5 w-3.5 shrink-0" />
                     Citation
                   </TabsTrigger>
                   <TabsTrigger
                     value="recs"
-                    className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
+                    className="flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
                   >
                     <Lightbulb className="h-3.5 w-3.5 shrink-0" />
                     Review notes
                   </TabsTrigger>
                   <TabsTrigger
                     value="improve"
-                    className="col-span-1 flex items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
+                    className="flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs font-medium whitespace-nowrap data-[state=active]:border-primary data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-xs"
                   >
                     <Wand2 className="h-3.5 w-3.5 shrink-0" />
                     Improve Paper
@@ -707,13 +806,12 @@ function AnalysisPage() {
 
                 <TabsContent value="plagiarism" className="mt-5 space-y-5">
                   <p className="text-sm text-muted-foreground">
-                    {Number(results.plagiarism?.matched_words ?? 0).toLocaleString()} matched words
-                    out of{" "}
-                    {Number(
-                      results.plagiarism?.eligible_words ?? results.meta?.words ?? 0,
-                    ).toLocaleString()}{" "}
-                    compared words. At least eight consecutive normalized words are required for a
-                    match.
+                    {similarityTabCountSummary} At least eight consecutive normalized words are
+                    required for a match.
+                  </p>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    Per-source percentages show overlapping portions of the document for that source; they are not additive.
+                    The overall score is the union of deduplicated matched word ranges across sources.
                   </p>
                   {matches.length === 0 ? (
                     <Empty label="No qualifying exact phrase matches were found in the retrieved source set." />
@@ -741,12 +839,15 @@ function AnalysisPage() {
                                 </p>
                               )}
                               <p className="mt-1 text-xs text-muted-foreground">
-                                {source.match_count ?? 0} passage(s) ·{" "}
-                                {Number(source.matched_words ?? 0).toLocaleString()} matched words
+                                {resolveWordCount(source.match_count)?.toLocaleString() ?? "N/A"}{" "}
+                                passage(s) ·{" "}
+                                {resolveWordCount(source.matched_words)?.toLocaleString() ?? "N/A"} matched words
                               </p>
                             </div>
                             <Badge variant="secondary">
-                              {Number(source.similarity ?? 0).toFixed(1)}%
+                              {resolvePercentScore(source.similarity) === null
+                                ? "Overlap unavailable"
+                                : `${resolvePercentScore(source.similarity)}% overlap`}
                             </Badge>
                           </div>
                           {source.snippet && (
@@ -780,6 +881,16 @@ function AnalysisPage() {
                     Writing-style signals can occur in both human and AI-assisted writing. This
                     check is unvalidated and should not be used to decide who wrote a document.
                   </p>
+                  {aiScore !== null ? (
+                    <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-foreground">
+                      Saved pattern signal: <strong>{aiScore}%</strong>.
+                      Higher indicates stronger experimental pattern indications, not AI authorship.
+                    </p>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      No writing-pattern score was saved for this analysis.
+                    </p>
+                  )}
                   {results.ai_detection?.highlights?.length ? (
                     <EvidencePanel highlights={results.ai_detection.highlights} />
                   ) : (
@@ -789,9 +900,18 @@ function AnalysisPage() {
 
                 <TabsContent value="grammar" className="mt-5 space-y-3">
                   <p className="text-sm text-muted-foreground">
-                    {grammarIssues.length} issue(s) were returned by the enabled grammar checker.
-                    Review each suggestion in context.
+                    {grammarScore === null
+                      ? "Grammar analysis score unavailable."
+                      : `${grammarIssues.length} issue(s) were returned by the enabled grammar checker. Review each suggestion in context.`}
                   </p>
+                  {grammarScore !== null ? (
+                    <p className="rounded-md border border-sky-500/30 bg-sky-500/10 p-3 text-sm text-foreground">
+                      Quality convention: <strong>{grammarScore}%</strong>;
+                      higher means fewer detected issues.
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">No saved grammar quality score is available.</p>
+                  )}
                   {grammarIssues.length === 0 ? (
                     <Empty label="No grammar issues were returned. This does not guarantee error-free writing." />
                   ) : (
@@ -824,7 +944,7 @@ function AnalysisPage() {
                       : results.citations?.status === "no_references" ||
                           (results.citations?.total ?? 0) === 0
                         ? "No reference entries could be parsed from a dedicated bibliography section. Citation health was not assessed."
-                        : `${results.citations?.verified ?? 0} of ${results.citations?.total ?? 0} parsed reference title(s) matched records in connected scholarly indexes. A title match is not a full bibliographic audit.`}
+                        : `${resolveWordCount(results.citations?.verified)?.toLocaleString() ?? "N/A"} of ${resolveWordCount(results.citations?.total)?.toLocaleString() ?? "N/A"} parsed reference title(s) matched records in connected scholarly indexes. A title match is not a full bibliographic audit.`}
                   </p>
                   {citationIssues.length === 0 ? (
                     <Empty label="No reference warnings were returned by the enabled checks." />
@@ -863,7 +983,7 @@ function AnalysisPage() {
                   <ImprovementPanel
                     documentId={selectedDoc.id}
                     documentName={selectedDoc.name}
-                    similarityScore={Number(analysis?.similarity_score ?? 0)}
+                    similarityScore={similarity}
                     documentText={excerpt}
                     matches={matches}
                   />
@@ -878,7 +998,7 @@ function AnalysisPage() {
             <div>
               <div className="flex items-center justify-between">
                 <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
-                  <Activity className="h-4 w-4 text-primary animate-pulse" />
+                  <Activity className="h-4 w-4 text-primary animate-pulse motion-reduce:animate-none" />
                   Real-Time Pipeline Execution
                 </h3>
                 <Badge
@@ -902,7 +1022,7 @@ function AnalysisPage() {
               {/* Step 1 */}
               <div
                 className={cn(
-                  "flex items-start gap-3.5 rounded-lg border p-4 transition-all",
+                  "flex items-start gap-3.5 rounded-lg border p-4 transition-all motion-reduce:transition-none",
                   stageIdx >= 0
                     ? "border-primary/30 bg-primary/[0.03]"
                     : "border-border/60 bg-muted/20 text-muted-foreground",
@@ -914,7 +1034,7 @@ function AnalysisPage() {
                     stageIdx > 0
                       ? "bg-success text-success-foreground"
                       : stageIdx === 0
-                        ? "bg-primary text-primary-foreground animate-pulse"
+                        ? "bg-primary text-primary-foreground animate-pulse motion-reduce:animate-none"
                         : "bg-muted text-muted-foreground",
                   )}
                 >
@@ -939,7 +1059,7 @@ function AnalysisPage() {
               {/* Step 2 */}
               <div
                 className={cn(
-                  "flex items-start gap-3.5 rounded-lg border p-4 transition-all",
+                  "flex items-start gap-3.5 rounded-lg border p-4 transition-all motion-reduce:transition-none",
                   stageIdx >= 1
                     ? "border-primary/30 bg-primary/[0.03]"
                     : "border-border/60 bg-muted/20 text-muted-foreground",
@@ -951,7 +1071,7 @@ function AnalysisPage() {
                     stageIdx > 1
                       ? "bg-success text-success-foreground"
                       : stageIdx === 1
-                        ? "bg-primary text-primary-foreground animate-pulse"
+                        ? "bg-primary text-primary-foreground animate-pulse motion-reduce:animate-none"
                         : "bg-muted text-muted-foreground",
                   )}
                 >
@@ -976,7 +1096,7 @@ function AnalysisPage() {
               {/* Step 3 */}
               <div
                 className={cn(
-                  "flex items-start gap-3.5 rounded-lg border p-4 transition-all",
+                  "flex items-start gap-3.5 rounded-lg border p-4 transition-all motion-reduce:transition-none",
                   stageIdx >= 2
                     ? "border-primary/30 bg-primary/[0.03]"
                     : "border-border/60 bg-muted/20 text-muted-foreground",
@@ -988,7 +1108,7 @@ function AnalysisPage() {
                     stageIdx > 2
                       ? "bg-success text-success-foreground"
                       : stageIdx === 2
-                        ? "bg-primary text-primary-foreground animate-pulse"
+                        ? "bg-primary text-primary-foreground animate-pulse motion-reduce:animate-none"
                         : "bg-muted text-muted-foreground",
                   )}
                 >
@@ -1013,7 +1133,7 @@ function AnalysisPage() {
               {/* Step 4 */}
               <div
                 className={cn(
-                  "flex items-start gap-3.5 rounded-lg border p-4 transition-all",
+                  "flex items-start gap-3.5 rounded-lg border p-4 transition-all motion-reduce:transition-none",
                   stageIdx >= 3
                     ? "border-primary/30 bg-primary/[0.03]"
                     : "border-border/60 bg-muted/20 text-muted-foreground",
@@ -1025,7 +1145,7 @@ function AnalysisPage() {
                     stageIdx > 3
                       ? "bg-success text-success-foreground"
                       : stageIdx === 3
-                        ? "bg-primary text-primary-foreground animate-pulse"
+                        ? "bg-primary text-primary-foreground animate-pulse motion-reduce:animate-none"
                         : "bg-muted text-muted-foreground",
                   )}
                 >
@@ -1118,7 +1238,7 @@ function buildRecommendations({
   if (matchCount > 0)
     recommendations.push({
       group: "Text similarity",
-      text: `Review the ${matchCount} matched source record(s) and compare each highlighted passage with its source.`,
+      text: `Review the ${matchCount} matched source record(s): inspect exact evidence, cite the source, and use quotation marks for verbatim language. Rewrite only to express the idea in genuinely original wording while retaining an appropriate citation.`,
     });
   if (aiPassages > 0)
     recommendations.push({

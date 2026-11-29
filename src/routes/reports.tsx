@@ -34,7 +34,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useWorkspaceData } from "@/hooks/use-workspace-data";
 import { HighlightedDocument } from "@/components/analysis/HighlightedDocument";
 import { IssueList } from "@/components/analysis/IssueList";
-import type { CompositionSlice, Highlight, IssueItem } from "@/components/analysis/analysis-shared";
+import {
+  resolvePercentScore,
+  resolveSimilarityScore,
+  resolveWordCount,
+  SIMILARITY_BASIS_LABEL,
+  type CompositionSlice,
+  type Highlight,
+  type IssueItem,
+} from "@/components/analysis/analysis-shared";
 
 export const Route = createFileRoute("/reports")({
   head: () => ({
@@ -97,8 +105,14 @@ type Results = {
       limitation?: string;
     };
   };
-  ai_detection?: { confidence?: string; reasoning?: string; highlights?: Highlight[] };
+  ai_detection?: {
+    score?: number;
+    confidence?: string;
+    reasoning?: string;
+    highlights?: Highlight[];
+  };
   grammar?: {
+    score?: number;
     issues?: Array<{
       type?: string;
       severity?: string;
@@ -178,15 +192,32 @@ function ReportsPage() {
     );
   }
 
-  const similarity = Math.round(Number(analysis.similarity_score ?? 0));
-  const ai = Math.round(Number(analysis.ai_score ?? 0));
-  const grammar = Math.round(Number(analysis.grammar_score ?? 0));
+  const similarityResolution = resolveSimilarityScore({
+    matchedWords: results.plagiarism?.matched_words,
+    eligibleWords: results.plagiarism?.eligible_words,
+    nestedScore: results.plagiarism?.score,
+    storedScore: analysis.similarity_score,
+  });
+  const similarity = similarityResolution.percent;
+  const matchedWordCount = resolveWordCount(results.plagiarism?.matched_words);
+  const eligibleWordCount = resolveWordCount(results.plagiarism?.eligible_words);
+  const similarityCountSummary =
+    eligibleWordCount === 0
+      ? "No eligible compared words were available for a similarity score."
+      : matchedWordCount === null
+        ? "Matched-word counts are unavailable."
+        : `It matched ${matchedWordCount.toLocaleString()} words in the compared text.`;
+  const ai = resolvePercentScore(analysis.ai_score ?? results.ai_detection?.score);
+  const grammar = resolvePercentScore(analysis.grammar_score ?? results.grammar?.score);
   const citation =
     results.citations?.status && results.citations.status !== "complete"
       ? null
-      : analysis.citation_score === null || analysis.citation_score === undefined
-        ? null
-        : Math.round(Number(analysis.citation_score));
+      : results.citations?.status === "complete"
+        ? (() => {
+            const score = analysis.citation_score ?? results.citations?.score;
+            return resolvePercentScore(score);
+          })()
+        : null;
   const matches = results.plagiarism?.matches ?? [];
   const grammarIssues = results.grammar?.issues ?? [];
   const citationIssues = results.citations?.issues ?? [];
@@ -215,6 +246,7 @@ function ReportsPage() {
     authorName: selected.author_name,
     paperTitle: selected.paper_title,
     similarity,
+    similarityBasis: similarityResolution.basis,
     ai,
     grammar,
     citation,
@@ -235,10 +267,12 @@ function ReportsPage() {
       title: "Similarity Report",
       desc: `Matched sources, overlap index and per-source match table (${matches.length} source${matches.length === 1 ? "" : "s"}).`,
       icon: FileSearch,
-      metric: `${similarity}% similarity`,
+      metric: similarity === null ? "Similarity unavailable" : `${similarity}% similarity`,
       colorClass: "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20",
       badgeClass:
-        similarity < 15
+        similarity === null
+          ? "text-muted-foreground bg-muted border-border"
+          : similarity < 15
           ? "text-emerald-600 dark:text-emerald-400 bg-emerald-500/15 border-emerald-500/30"
           : similarity <= 30
             ? "text-amber-600 dark:text-amber-400 bg-amber-500/15 border-amber-500/30"
@@ -249,7 +283,10 @@ function ReportsPage() {
       title: "Writing-pattern Review",
       desc: "Experimental style signals for cautious human review; not an authorship verdict.",
       icon: Bot,
-      metric: `${results.ai_detection?.highlights?.length ?? 0} passages`,
+      metric:
+        ai === null
+          ? "Score unavailable"
+          : `${results.ai_detection?.highlights?.length ?? 0} passages`,
       colorClass: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
       badgeClass: "text-amber-600 dark:text-amber-400 bg-amber-500/15 border-amber-500/30",
     },
@@ -258,7 +295,7 @@ function ReportsPage() {
       title: "Grammar & Language Report",
       desc: `Corrections returned by the enabled grammar checker (${grammarIssues.length} issues).`,
       icon: SpellCheck,
-      metric: `${grammarIssues.length} issues`,
+      metric: grammar === null ? "Score unavailable" : `${grammarIssues.length} issues`,
       colorClass: "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20",
       badgeClass: "text-sky-600 dark:text-sky-400 bg-sky-500/15 border-sky-500/30",
     },
@@ -267,7 +304,12 @@ function ReportsPage() {
       title: "Reference Lookup Report",
       desc: `Reference-title lookups and warnings from connected scholarly indexes (${citationIssues.length}).`,
       icon: Quote,
-      metric: `${citationIssues.length} warnings`,
+      metric:
+        results.citations?.status === "unavailable" ||
+        results.citations?.status === "partial" ||
+        results.citations?.status === "no_references"
+          ? "Lookup unavailable"
+          : `${citationIssues.length} warnings`,
       colorClass: "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20",
       badgeClass: "text-purple-600 dark:text-purple-400 bg-purple-500/15 border-purple-500/30",
     },
@@ -555,25 +597,35 @@ function ReportsPage() {
         <div className="space-y-8 p-6">
           <Section title="Analysis Summary">
             <p className="text-sm leading-relaxed text-muted-foreground">
-              The analysis found {matches.length} source record(s) with exact phrase matches,
-              covering {Number(results.plagiarism?.matched_words ?? 0).toLocaleString()} words in
-              the compared text. The score reflects only the sources retrieved for this run; it is
-              not a plagiarism verdict.
+              The analysis found {matches.length} source record(s) with exact phrase matches.{" "}
+              {similarityCountSummary} The score reflects only the sources retrieved for this run
+              and is not a plagiarism verdict.
+            </p>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Similarity basis: {SIMILARITY_BASIS_LABEL[similarityResolution.basis]}.
             </p>
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <KPI label="Observed similarity" value={`${similarity}%`} />
+              <KPI label="Observed similarity" value={similarity === null ? "N/A" : `${similarity}%`} />
+              <KPI label="Writing-pattern signal" value={ai === null ? "N/A" : `${ai}%`} />
+              <KPI label="Grammar quality" value={grammar === null ? "N/A" : `${grammar}%`} />
+              <KPI label="Citation verification" value={citation === null ? "N/A" : `${citation}%`} />
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
               <KPI
                 label="Matched words"
-                value={Number(results.plagiarism?.matched_words ?? 0).toLocaleString()}
+                value={matchedWordCount?.toLocaleString() ?? "N/A"}
               />
               <KPI
                 label="Compared words"
-                value={Number(
-                  results.plagiarism?.eligible_words ?? results.meta?.words ?? 0,
-                ).toLocaleString()}
+                value={eligibleWordCount?.toLocaleString() ?? "N/A"}
               />
               <KPI label="Matched sources" value={String(matches.length)} />
             </div>
+            <p className="mt-3 text-xs leading-5 text-muted-foreground">
+              Writing-pattern signals are experimental and cannot establish authorship. Grammar
+              scores reflect detected issues; citation scores reflect lookup coverage, not a full
+              bibliographic audit. Unavailable scores are shown as N/A.
+            </p>
           </Section>
 
           <Separator />
@@ -622,13 +674,16 @@ function ReportsPage() {
               <div className="rounded-md border border-border bg-muted/20 p-3">
                 <p className="text-xs text-muted-foreground">Retrieved source records</p>
                 <p className="mt-1 text-xl font-semibold text-foreground">
-                  {results.plagiarism?.source_coverage?.sources_retrieved ?? matches.length}
+                  {resolveWordCount(
+                    results.plagiarism?.source_coverage?.sources_retrieved,
+                  )?.toLocaleString() ??
+                    (matches.length > 0 ? String(matches.length) : "N/A")}
                 </p>
               </div>
               <div className="rounded-md border border-border bg-muted/20 p-3">
                 <p className="text-xs text-muted-foreground">Matched words</p>
                 <p className="mt-1 text-xl font-semibold text-foreground">
-                  {Number(results.plagiarism?.matched_words ?? 0).toLocaleString()}
+                  {matchedWordCount?.toLocaleString() ?? "N/A"}
                 </p>
               </div>
               <div className="rounded-md border border-border bg-muted/20 p-3">
@@ -643,7 +698,8 @@ function ReportsPage() {
             <p className="mt-2 text-xs text-muted-foreground">
               Providers:{" "}
               {(results.plagiarism?.source_coverage?.providers ?? []).join(", ") || "Not recorded"}.
-              Excluded words: {Number(results.plagiarism?.excluded_words ?? 0).toLocaleString()}{" "}
+              Excluded words:{" "}
+              {resolveWordCount(results.plagiarism?.excluded_words)?.toLocaleString() ?? "N/A"}{" "}
               (clearly quoted passages, inline citation markers and detected reference section).
             </p>
           </Section>
@@ -651,6 +707,10 @@ function ReportsPage() {
           <Separator />
 
           <Section title="Similarity Analysis">
+            <p className="mb-3 text-xs leading-5 text-muted-foreground">
+              Per-source percentages are overlapping portions of the document, not additive. The overall
+              percentage is the union of matched word ranges across sources.
+            </p>
             {matches.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 No source matches were recorded for this document.
@@ -681,10 +741,12 @@ function ReportsPage() {
                       </div>
                       <div className="flex items-center gap-2">
                         <Badge variant="secondary">
-                          {Number(m.similarity ?? 0).toFixed(1)}% of compared text
+                          {resolvePercentScore(m.similarity) === null
+                            ? "Overlap unavailable"
+                            : `${resolvePercentScore(m.similarity)}% document overlap`}
                         </Badge>
                         <span className="text-xs text-muted-foreground">
-                          {Number(m.matched_words ?? 0)} words
+                          {resolveWordCount(m.matched_words)?.toLocaleString() ?? "N/A"} words
                         </span>
                       </div>
                     </div>
@@ -707,8 +769,8 @@ function ReportsPage() {
                       </div>
                     )}
                     <p className="mt-2 text-[11px] text-muted-foreground">
-                      {Number(m.match_count ?? 0)} exact passage match(es) · the same passage may
-                      appear in multiple source records
+                      {resolveWordCount(m.match_count)?.toLocaleString() ?? "N/A"} exact passage
+                      match(es) · the same passage may appear in multiple source records
                     </p>
                   </li>
                 ))}
@@ -760,7 +822,7 @@ function buildRecommendations({
   if (matchCount > 0)
     recommendations.push({
       group: "Text similarity",
-      action: `Review all ${matchCount} matched source record(s) and check each highlighted passage against its source.`,
+      action: `Inspect all ${matchCount} matched source record(s), cite the source, use quotation marks for verbatim language, and rewrite only with genuinely original wording while retaining citations.`,
     });
   if (aiPassages > 0)
     recommendations.push({
