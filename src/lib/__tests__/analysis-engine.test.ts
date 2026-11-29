@@ -311,7 +311,7 @@ describe("Gemini AI Configuration", () => {
     expect(resolveGeminiApiKey("test-gemini-override-key-123")).toBe("test-gemini-override-key-123");
     const prev = process.env.GEMINI_API_KEY;
     delete process.env.GEMINI_API_KEY;
-    expect(() => resolveGeminiApiKey()).toThrow("Gemini API key is not configured");
+    expect(() => resolveGeminiApiKey()).toThrow("Gemini AI is not configured on this deployment");
     if (prev !== undefined) process.env.GEMINI_API_KEY = prev;
   });
 });
