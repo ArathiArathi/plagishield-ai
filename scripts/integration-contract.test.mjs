@@ -178,3 +178,33 @@ test("Gemini-powered routes do not refer users to a nonexistent Gemini settings 
     assert.match(source, /geminiStatusLoading \|\| !settings\.enabled/);
   }
 });
+
+
+test("document upload checks every persistence step and compensates failed partial uploads", async () => {
+  const source = await read("../src/routes/documents.tsx");
+  const upload = source.slice(source.indexOf("const uploadFile"), source.indexOf("const startUpload"));
+  for (const assertion of [
+    /if \(docError\) throw docError/,
+    /if \(uploadError\) throw uploadError/,
+    /if \(versionError\) throw versionError/,
+    /if \(documentUpdateError\) throw documentUpdateError/,
+    /if \(analysisError\) throw analysisError/,
+    /\.remove\(\[storagePath\]\)/,
+    /\.from\("document_versions"\)[\s\S]*?\.delete\(\)/,
+    /Could not restore document metadata/,
+  ]) {
+    assert.match(upload, assertion);
+  }
+  assert.match(upload, /committed = true/);
+  assert.match(upload, /cache failure must not report it as a failed upload/);
+});
+
+test("re-analysis surfaces Supabase lookup and queue insertion errors", async () => {
+  const source = await read("../src/routes/documents.tsx");
+  const reanalyze = source.slice(source.indexOf("const reanalyze"), source.indexOf("const handleDrop"));
+  assert.match(reanalyze, /if \(versionError\) throw versionError/);
+  assert.match(reanalyze, /if \(analysisLookupError\) throw analysisLookupError/);
+  assert.match(reanalyze, /if \(insertError\) throw insertError/);
+  assert.match(reanalyze, /catch \(error: unknown\)/);
+  assert.doesNotMatch(reanalyze, /storagePath:/);
+});
