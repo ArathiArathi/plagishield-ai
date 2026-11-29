@@ -21,7 +21,9 @@ const canonicalHostMiddleware = createMiddleware().server(async ({ next }) => {
     hostname === "[::1]" ||
     hostname.endsWith(".localhost");
 
-  if (hostname === CANONICAL_HOST || isLocalHost) return next();
+  const isVercelPreview = process.env.VERCEL_ENV === "preview";
+
+  if (hostname === CANONICAL_HOST || isLocalHost || isVercelPreview) return next();
 
   requestUrl.protocol = "https:";
   requestUrl.host = CANONICAL_HOST;
