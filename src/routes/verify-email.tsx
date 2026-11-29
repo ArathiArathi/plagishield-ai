@@ -55,7 +55,7 @@ export function VerifyEmailPage() {
         type: "signup",
         email: targetEmail,
         options: {
-          emailRedirectTo: APP_URLS.home,
+          emailRedirectTo: APP_URLS.authCallback,
         },
       });
 
