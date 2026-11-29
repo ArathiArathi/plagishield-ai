@@ -37,6 +37,7 @@ jobs:
 
       - name: Apply non-breaking dependency security updates
         run: npm audit fix --no-fund
+        continue-on-error: true # Development-only advisories are reported separately; production audit remains blocking.
 
       - name: Commit regenerated npm lockfile
         run: |
