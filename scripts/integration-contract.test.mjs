@@ -94,3 +94,11 @@ test("production auth redirects always use the canonical PlagiShield origin", as
     assert.doesNotMatch(source, /window\.location\.origin/);
   }
 });
+
+
+test("Vercel is configured for TanStack Start and does not force a static-only output directory", async () => {
+  const config = JSON.parse(await read("../vercel.json"));
+  assert.equal(config.framework, "tanstack-start");
+  assert.equal("outputDirectory" in config, false);
+  assert.equal("buildCommand" in config, false);
+});
