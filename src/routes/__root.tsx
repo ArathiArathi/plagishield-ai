@@ -24,18 +24,42 @@ import { supabase } from "@/integrations/supabase/client";
 function NotFoundComponent() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <h1 className="text-7xl font-bold text-foreground">404</h1>
-        <h2 className="mt-4 text-xl font-semibold text-foreground">Page not found</h2>
+      <div className="w-full max-w-lg rounded-xl border border-border bg-card p-8 text-center shadow-sm">
+        <span className="inline-flex items-center rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+          404 · Page Not Found
+        </span>
+        <h1 className="mt-4 text-3xl font-bold tracking-tight text-foreground">
+          We couldn&apos;t find that page
+        </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          The page you're looking for doesn't exist.
+          The route or document link you opened doesn&apos;t exist or may have been updated.
         </p>
-        <div className="mt-6">
+        <div className="mt-6 flex flex-wrap justify-center gap-2.5">
           <Link
-            to="/"
+            to="/dashboard"
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            Go home
+            Go to Dashboard
+          </Link>
+          <Link
+            to="/"
+            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+          >
+            Go Home
+          </Link>
+        </div>
+        <div className="mt-6 border-t border-border pt-4 text-xs text-muted-foreground flex flex-wrap justify-center gap-4">
+          <Link to="/analysis" className="hover:text-foreground hover:underline">
+            Analysis
+          </Link>
+          <Link to="/reports" className="hover:text-foreground hover:underline">
+            Reports
+          </Link>
+          <Link to="/humanizer" className="hover:text-foreground hover:underline">
+            AI Humanizer
+          </Link>
+          <Link to="/references" className="hover:text-foreground hover:underline">
+            Reference Finder
           </Link>
         </div>
       </div>
@@ -46,24 +70,48 @@ function NotFoundComponent() {
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
+  const isChunkError =
+    error instanceof Error &&
+    /dynamically imported module|ChunkLoadError|Loading chunk|ERR_ABORTED/i.test(error.message);
+
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
   }, [error]);
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <h1 className="text-xl font-semibold text-foreground">This page didn't load</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Something went wrong on our end.</p>
+      <div className="w-full max-w-md rounded-xl border border-border bg-card p-8 text-center shadow-sm">
+        <span className="inline-flex items-center rounded-full bg-destructive/10 px-3 py-1 text-xs font-semibold text-destructive">
+          {isChunkError ? "App Update Available" : "Unexpected Error"}
+        </span>
+        <h1 className="mt-4 text-xl font-semibold text-foreground">
+          {isChunkError ? "New version deployed" : "This page didn't load"}
+        </h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {isChunkError
+            ? "A newer version of PlagiShield AI is live. Reload to fetch the latest assets."
+            : "Something went wrong on our end. You can retry or return to the dashboard."}
+        </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
             onClick={() => {
+              if (isChunkError && typeof window !== "undefined") {
+                window.location.reload();
+                return;
+              }
               router.invalidate();
               reset();
             }}
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
-            Try again
+            {isChunkError ? "Reload Latest Version" : "Try again"}
           </button>
+          <a
+            href="/dashboard"
+            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground hover:bg-accent"
+          >
+            Dashboard
+          </a>
           <a
             href="/"
             className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground hover:bg-accent"
@@ -135,6 +183,19 @@ function RootComponent() {
     pathname.startsWith("/auth");
 
   useEffect(() => {
+    const onPreloadError = () => {
+      try {
+        const key = "plagishield_chunk_reload";
+        if (!sessionStorage.getItem(key)) {
+          sessionStorage.setItem(key, "1");
+          window.location.reload();
+        }
+      } catch {
+        window.location.reload();
+      }
+    };
+    window.addEventListener("vite:preloadError", onPreloadError);
+
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event) => {
@@ -145,7 +206,10 @@ function RootComponent() {
       }
       router.invalidate();
     });
-    return () => subscription.unsubscribe();
+    return () => {
+      window.removeEventListener("vite:preloadError", onPreloadError);
+      subscription.unsubscribe();
+    };
   }, [router, ctxClient]);
 
   return (

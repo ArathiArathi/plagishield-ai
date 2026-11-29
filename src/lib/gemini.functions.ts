@@ -5,50 +5,22 @@ import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limiter.server";
 
 type AuthCtx = { userId: string };
 
-const GeminiOptsSchema = z.object({
-  apiKey: z.string().optional(),
-  model: z.string().optional(),
-});
-
-export const getGeminiStatusFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator((input) => z.object({}).optional().parse(input))
-  .handler(async () => {
-    const { hasServerGeminiKey, DEFAULT_GEMINI_MODEL } = await import("@/lib/gemini.server");
-    return {
-      serverKeyConfigured: hasServerGeminiKey(),
-      defaultModel: DEFAULT_GEMINI_MODEL,
-    };
-  });
-
-export const testGeminiConnectionFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator((input) => GeminiOptsSchema.parse(input))
-  .handler(async ({ data, context }) => {
-    const { userId } = context as unknown as AuthCtx;
-    const rl = checkRateLimit(userId, RATE_LIMITS.QUEUE_PROCESS);
-    if (!rl.isAllowed) throw new Error(rl.message ?? "Rate limit exceeded.");
-
-    const { testGeminiConnection } = await import("@/lib/gemini.server");
-    return testGeminiConnection({ apiKey: data.apiKey, model: data.model });
-  });
-
 const ImprovePaperSchema = z.object({
-  documentName: z.string().min(1),
+  documentName: z.string().min(1).max(255),
   similarityScore: z.number().min(0).max(100),
-  text: z.string().min(20, "Document text is too short to analyze."),
+  text: z.string().min(20, "Document text is too short to analyze.").max(30000),
   matches: z
     .array(
       z.object({
-        source: z.string(),
-        similarity: z.number(),
-        snippet: z.string().optional(),
-        url: z.string().optional(),
+        source: z.string().max(300),
+        similarity: z.number().min(0).max(100),
+        snippet: z.string().max(2000).optional(),
+        url: z.string().max(1000).optional(),
       }),
     )
+    .max(25)
     .default([]),
-  apiKey: z.string().optional(),
-  model: z.string().optional(),
+  model: z.string().max(64).optional(),
 });
 
 export const getPaperImprovementsFn = createServerFn({ method: "POST" })
@@ -56,7 +28,7 @@ export const getPaperImprovementsFn = createServerFn({ method: "POST" })
   .validator((input) => ImprovePaperSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { userId } = context as unknown as AuthCtx;
-    const rl = checkRateLimit(userId, RATE_LIMITS.ANALYSIS_RUN);
+    const rl = checkRateLimit(userId, RATE_LIMITS.GEMINI_AI);
     if (!rl.isAllowed) throw new Error(rl.message ?? "Rate limit exceeded.");
 
     const { generateImprovementSuggestions } = await import("@/lib/gemini.server");
@@ -67,17 +39,16 @@ export const getPaperImprovementsFn = createServerFn({ method: "POST" })
         text: data.text,
         matches: data.matches,
       },
-      { apiKey: data.apiKey, model: data.model },
+      { model: data.model },
     );
   });
 
 const HumanizeSchema = z.object({
-  text: z.string().min(15, "Please provide at least 15 characters to humanize."),
+  text: z.string().min(15, "Please provide at least 15 characters to humanize.").max(30000),
   tone: z.enum(["academic", "natural", "concise", "conversational"]).default("academic"),
   intensity: z.enum(["light", "balanced", "deep"]).default("balanced"),
   preserveCitations: z.boolean().default(true),
-  apiKey: z.string().optional(),
-  model: z.string().optional(),
+  model: z.string().max(64).optional(),
 });
 
 export const humanizeTextFn = createServerFn({ method: "POST" })
@@ -85,7 +56,7 @@ export const humanizeTextFn = createServerFn({ method: "POST" })
   .validator((input) => HumanizeSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { userId } = context as unknown as AuthCtx;
-    const rl = checkRateLimit(userId, RATE_LIMITS.ANALYSIS_RUN);
+    const rl = checkRateLimit(userId, RATE_LIMITS.GEMINI_AI);
     if (!rl.isAllowed) throw new Error(rl.message ?? "Rate limit exceeded.");
 
     const { humanizeText } = await import("@/lib/gemini.server");
@@ -96,16 +67,18 @@ export const humanizeTextFn = createServerFn({ method: "POST" })
         intensity: data.intensity,
         preserveCitations: data.preserveCitations,
       },
-      { apiKey: data.apiKey, model: data.model },
+      { model: data.model },
     );
   });
 
 const FindReferencesSchema = z.object({
-  textOrQuery: z.string().min(10, "Please enter a topic, claim, or passage (min 10 chars)."),
+  textOrQuery: z
+    .string()
+    .min(10, "Please enter a topic, claim, or passage (min 10 chars).")
+    .max(15000),
   citationStyle: z.enum(["APA", "MLA", "IEEE", "Chicago", "BibTeX"]).default("APA"),
   count: z.number().int().min(3).max(10).default(5),
-  apiKey: z.string().optional(),
-  model: z.string().optional(),
+  model: z.string().max(64).optional(),
 });
 
 export const findReferencesFn = createServerFn({ method: "POST" })
@@ -113,7 +86,7 @@ export const findReferencesFn = createServerFn({ method: "POST" })
   .validator((input) => FindReferencesSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { userId } = context as unknown as AuthCtx;
-    const rl = checkRateLimit(userId, RATE_LIMITS.ANALYSIS_RUN);
+    const rl = checkRateLimit(userId, RATE_LIMITS.GEMINI_AI);
     if (!rl.isAllowed) throw new Error(rl.message ?? "Rate limit exceeded.");
 
     const { findReferences } = await import("@/lib/gemini.server");
@@ -123,20 +96,19 @@ export const findReferencesFn = createServerFn({ method: "POST" })
         citationStyle: data.citationStyle,
         count: data.count,
       },
-      { apiKey: data.apiKey, model: data.model },
+      { model: data.model },
     );
   });
 
 const ReportSummarySchema = z.object({
-  documentName: z.string().min(1),
-  similarity: z.number(),
-  aiScore: z.number(),
-  grammarScore: z.number(),
-  citationScore: z.number(),
-  matchesCount: z.number(),
-  textExcerpt: z.string(),
-  apiKey: z.string().optional(),
-  model: z.string().optional(),
+  documentName: z.string().min(1).max(255),
+  similarity: z.number().min(0).max(100),
+  aiScore: z.number().min(0).max(100),
+  grammarScore: z.number().min(0).max(100),
+  citationScore: z.number().min(0).max(100),
+  matchesCount: z.number().int().min(0).max(10000),
+  textExcerpt: z.string().max(25000),
+  model: z.string().max(64).optional(),
 });
 
 export const generateReportSummaryFn = createServerFn({ method: "POST" })
@@ -144,7 +116,7 @@ export const generateReportSummaryFn = createServerFn({ method: "POST" })
   .validator((input) => ReportSummarySchema.parse(input))
   .handler(async ({ data, context }) => {
     const { userId } = context as unknown as AuthCtx;
-    const rl = checkRateLimit(userId, RATE_LIMITS.QUEUE_PROCESS);
+    const rl = checkRateLimit(userId, RATE_LIMITS.GEMINI_AI);
     if (!rl.isAllowed) throw new Error(rl.message ?? "Rate limit exceeded.");
 
     const { generateReportSummary } = await import("@/lib/gemini.server");
@@ -158,6 +130,6 @@ export const generateReportSummaryFn = createServerFn({ method: "POST" })
         matchesCount: data.matchesCount,
         textExcerpt: data.textExcerpt,
       },
-      { apiKey: data.apiKey, model: data.model },
+      { model: data.model },
     );
   });
