@@ -14,7 +14,7 @@ import {
   SpellCheck,
 } from "lucide-react";
 import { toast } from "sonner";
-import { downloadReport, type ReportInput, type ReportKind } from "@/lib/report-pdf";
+import type { ReportInput, ReportKind } from "@/lib/report-pdf";
 import { generateReportSummaryFn } from "@/lib/gemini.functions";
 import { useGeminiSettings } from "@/hooks/use-gemini-settings";
 
@@ -282,6 +282,7 @@ function ReportsPage() {
           ai_summary: summary,
         },
       };
+      const { downloadReport } = await import("@/lib/report-pdf");
       downloadReport("full", enrichedInput);
       toast.success("AI-Enhanced Comprehensive Dossier downloaded");
     } catch (err) {
@@ -291,8 +292,9 @@ function ReportsPage() {
     }
   };
 
-  const download = (kind: ReportKind) => {
+  const download = async (kind: ReportKind) => {
     try {
+      const { downloadReport } = await import("@/lib/report-pdf");
       downloadReport(kind, reportInput);
       toast.success(`${bundle.find((b) => b.kind === kind)?.title} downloaded`);
     } catch (e: unknown) {
@@ -301,8 +303,9 @@ function ReportsPage() {
     }
   };
 
-  const downloadAll = () => {
+  const downloadAll = async () => {
     try {
+      const { downloadReport } = await import("@/lib/report-pdf");
       downloadReport("full", reportInput);
       toast.success("Comprehensive Integrity Dossier (All Modules) downloaded");
     } catch (e: unknown) {

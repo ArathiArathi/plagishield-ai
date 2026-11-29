@@ -20,7 +20,7 @@ import {
   Sparkles,
   Wand2,
 } from "lucide-react";
-import { downloadReport, type ReportInput } from "@/lib/report-pdf";
+import type { ReportInput } from "@/lib/report-pdf";
 import { ImprovementPanel } from "@/components/analysis/ImprovementPanel";
 
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -157,7 +157,7 @@ function AnalysisPage() {
     Boolean(analysis) &&
     (!results.meta?.engine_version || results.meta.engine_version !== "2.2.0" || hasCorruptedCid);
 
-  const handleDownloadPdf = () => {
+  const handleDownloadPdf = async () => {
     if (!selectedDoc || !analysis) return;
     try {
       const reportInput: ReportInput = {
@@ -177,6 +177,7 @@ function AnalysisPage() {
         citation: Math.round(Number(analysis.citation_score ?? 0)),
         results: results as ReportInput["results"],
       };
+      const { downloadReport } = await import("@/lib/report-pdf");
       downloadReport("full", reportInput);
       toast.success(`Comprehensive PDF report for "${selectedDoc.name}" downloaded`);
     } catch (e: unknown) {

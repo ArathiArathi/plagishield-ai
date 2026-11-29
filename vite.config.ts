@@ -43,6 +43,11 @@ function vite7RolldownCompat(): Plugin {
           ...existingOutput,
           manualChunks(id: string) {
             if (!id.includes("node_modules")) return undefined;
+            if (id.includes("/react-dom/") || id.includes("\\react-dom\\") || id.includes("/react/") || id.includes("\\react\\")) {
+              return "vendor-react";
+            }
+            if (id.includes("@tanstack")) return "vendor-tanstack";
+            if (id.includes("lucide-react")) return "vendor-icons";
             if (id.includes("recharts") || id.includes("d3-")) return "vendor-charts";
             if (id.includes("jspdf") || id.includes("html2canvas") || id.includes("canvg")) {
               return "vendor-pdf";
