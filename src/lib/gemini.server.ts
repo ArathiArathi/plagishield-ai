@@ -15,7 +15,7 @@ export function resolveGeminiApiKey(overrideKey?: string): string {
   const key = (overrideKey?.trim() || process.env.GEMINI_API_KEY?.trim() || "").trim();
   if (!key) {
     throw new Error(
-      "Gemini API key is not configured. Add GEMINI_API_KEY to your .env file or configure it in Settings > Gemini AI.",
+      "Gemini AI is not configured on this deployment. Ask the administrator to set the server-side GEMINI_API_KEY environment variable.",
     );
   }
   return key;
