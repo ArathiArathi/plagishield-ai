@@ -54,6 +54,7 @@ export const saveAnalysisFeedbackFn = createServerFn({ method: "POST" })
         module: data.module,
         outcome: data.outcome,
         allow_training: data.allowTraining,
+        review_status: "pending",
       },
       { onConflict: "analysis_id,user_id,module" },
     );
