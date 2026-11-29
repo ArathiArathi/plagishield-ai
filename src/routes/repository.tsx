@@ -16,6 +16,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useWorkspaceData } from "@/hooks/use-workspace-data";
+import { resolveSimilarityPercent } from "@/components/analysis/analysis-shared";
 
 export const Route = createFileRoute("/repository")({
   head: () => ({
@@ -118,7 +119,20 @@ function RepositoryPage() {
                     </TableCell>
                     <TableCell className="text-muted-foreground">v{d.latest_version}</TableCell>
                     <TableCell className="text-right font-medium text-foreground">
-                      {a ? `${Math.round(Number(a.similarity_score ?? 0))}%` : "—"}
+                      {a
+                        ? (() => {
+                            const r = (a.results ?? {}) as {
+                              plagiarism?: { score?: number; matched_words?: number; eligible_words?: number };
+                            };
+                            const sim = resolveSimilarityPercent({
+                              matchedWords: r.plagiarism?.matched_words,
+                              eligibleWords: r.plagiarism?.eligible_words,
+                              nestedScore: r.plagiarism?.score,
+                              storedScore: a.similarity_score,
+                            });
+                            return sim === null ? "N/A" : `${sim}%`;
+                          })()
+                        : "—"}
                     </TableCell>
                   </TableRow>
                 );

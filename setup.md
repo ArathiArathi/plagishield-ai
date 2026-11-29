@@ -71,6 +71,9 @@ SUPABASE_SERVICE_ROLE_KEY="<your service role key>"
 LOVABLE_API_KEY="<your Lovable AI gateway key>"
 ```
 
+Never put `SUPABASE_SERVICE_ROLE_KEY` in a `VITE_` variable. If a service-role
+key appears in browser logs or requests, rotate it in Supabase immediately.
+
 ### Where to find these values
 
 - **Project ref & URL** — your Supabase project's settings page; the URL looks like `https://<ref>.supabase.co`.

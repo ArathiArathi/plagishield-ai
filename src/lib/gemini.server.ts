@@ -9,6 +9,8 @@ export interface GeminiCallOptions {
   temperature?: number;
   maxOutputTokens?: number;
   responseMimeType?: "application/json" | "text/plain";
+  /** Abort slow upstream calls so a worker invocation can terminate predictably. */
+  timeoutMs?: number;
 }
 
 export function resolveGeminiApiKey(overrideKey?: string): string {
@@ -50,6 +52,7 @@ export async function callGemini(prompt: string, opts: GeminiCallOptions = {}): 
       "X-goog-api-key": apiKey,
     },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(opts.timeoutMs ?? 45_000),
   });
 
   if (!response.ok) {

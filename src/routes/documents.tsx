@@ -54,10 +54,10 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { runAnalysis } from "@/lib/analysis.functions";
-import { useAnalysisQueue } from "@/hooks/use-analysis-queue";
 import { secureUserCache } from "@/lib/cache/secure-cache";
 
 import { cn } from "@/lib/utils";
+import { resolveSimilarityPercent } from "@/components/analysis/analysis-shared";
 
 export const Route = createFileRoute("/documents")({
   head: () => ({ meta: [{ title: "Documents — PlagiShield AI" }] }),
@@ -96,6 +96,7 @@ type AnalysisRow = {
   status: string;
   similarity_score: number | null;
   ai_score: number | null;
+  results?: unknown;
 };
 
 import { useSubscription } from "@/hooks/use-subscription";
@@ -172,7 +173,7 @@ function DocumentsPage() {
         async () => {
           const { data, error } = await supabase
             .from("analyses")
-            .select("id,document_id,status,similarity_score,ai_score")
+            .select("id,document_id,status,similarity_score,ai_score,results")
             .order("created_at", { ascending: false });
           if (error) throw error;
           return data as AnalysisRow[];
@@ -201,11 +202,12 @@ function DocumentsPage() {
     },
   });
 
-  const { drain: drainQueue, refresh: refreshQueue } = useAnalysisQueue();
 
   const refresh = useCallback(() => {
-    refreshQueue();
-  }, [refreshQueue]);
+    void qc.invalidateQueries({ queryKey: ["documents", user?.id] });
+    void qc.invalidateQueries({ queryKey: ["analyses-latest", user?.id] });
+    void qc.invalidateQueries({ queryKey: ["workspace-data", user?.id] });
+  }, [qc, user?.id]);
 
   const uploadFile = useCallback(
     async (file: File, info: UploadMeta, existingDocId?: string) => {
@@ -340,7 +342,6 @@ function DocumentsPage() {
         qc.invalidateQueries({ queryKey: ["workspace-data"] });
         setUploadProgress(100);
         setTimeout(() => setUploadProgress(null), 600);
-        void drainQueue();
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : "Upload failed";
 
@@ -400,7 +401,7 @@ function DocumentsPage() {
         refresh();
       }
     },
-    [user, refresh, drainQueue, qc, isLimitReached, plan.name, docLimit],
+    [user, refresh, qc, isLimitReached, plan.name, docLimit],
   );
 
   const startUpload = useCallback(
@@ -458,9 +459,9 @@ function DocumentsPage() {
               documentId: doc.id,
               versionId: version.id,
             },
-          })) as { ok: boolean; error?: string };
+          })) as { ok: boolean; queued?: boolean; error?: string };
           if (!res.ok) toast.error(`Analysis failed: ${res.error}`);
-          else toast.success("Analysis complete");
+          else toast.success(res.queued ? "Analysis queued — it will continue in the background." : "Analysis is already running.");
         } else {
           const { error: insertError } = await supabase.from("analyses").insert({
             document_id: doc.id,
@@ -468,7 +469,7 @@ function DocumentsPage() {
             status: "pending",
           });
           if (insertError) throw insertError;
-          await drainQueue();
+          toast.success("Analysis queued — it will continue in the background.");
         }
 
         qc.invalidateQueries({ queryKey: ["analyses-latest"] });
@@ -479,7 +480,7 @@ function DocumentsPage() {
         refresh();
       }
     },
-    [runAnalysisFn, refresh, drainQueue, user, qc],
+    [runAnalysisFn, refresh, user, qc],
   );
 
   const handleDrop = useCallback(
@@ -751,8 +752,23 @@ function DocumentsPage() {
                       </Badge>
                     </TableCell>
                     <TableCell>
-                      {a?.similarity_score != null ? (
-                        <SimilarityPill value={Number(a.similarity_score)} />
+                      {a ? (
+                        (() => {
+                          const r = (a.results ?? {}) as {
+                            plagiarism?: { score?: number; matched_words?: number; eligible_words?: number };
+                          };
+                          const sim = resolveSimilarityPercent({
+                            matchedWords: r.plagiarism?.matched_words,
+                            eligibleWords: r.plagiarism?.eligible_words,
+                            nestedScore: r.plagiarism?.score,
+                            storedScore: a.similarity_score,
+                          });
+                          return sim === null ? (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          ) : (
+                            <SimilarityPill value={sim} />
+                          );
+                        })()
                       ) : (
                         <span className="text-xs text-muted-foreground">—</span>
                       )}

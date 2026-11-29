@@ -59,9 +59,12 @@ function attachRealtimeListener(queryClient: ReturnType<typeof useQueryClient>) 
           qc.invalidateQueries({ queryKey: ["documents"] });
         });
       })
-      .subscribe((status) => {
-        if (status === "CHANNEL_ERROR") {
-          console.warn("[Realtime] Subscription error on workspace sync channel");
+      .subscribe((status, error) => {
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          console.warn("[Realtime] Workspace sync subscription is unavailable.", {
+            status,
+            error: error?.message,
+          });
         }
       });
   }
@@ -97,7 +100,7 @@ export function useWorkspaceData() {
       const hasActive =
         analyses.some((a: any) => a.status === "processing" || a.status === "pending") ||
         documents.some((d: any) => d.status === "processing" || d.status === "queued");
-      return hasActive ? 1200 : false;
+      return hasActive ? 5000 : 30000;
     },
     queryFn: async () => {
       const session = (await supabase.auth.getSession()).data.session;

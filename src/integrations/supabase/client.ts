@@ -3,6 +3,21 @@ import { createClient } from "@supabase/supabase-js";
 import type { Database } from "./types";
 import { brokeredPreviewStorage } from "./previewAuthStorage";
 
+function isServiceRoleKey(key: string): boolean {
+  if (key.startsWith("sb_secret_")) return true;
+  const payload = key.split(".")[1];
+  if (!payload) return false;
+
+  try {
+    const claims = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/"))) as {
+      role?: unknown;
+    };
+    return claims.role === "service_role";
+  } catch {
+    return false;
+  }
+}
+
 function createSupabaseClient() {
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
   const publishableKey =
@@ -15,6 +30,12 @@ function createSupabaseClient() {
     ];
     throw new Error(
       `Missing required public Supabase environment variable(s): ${missing.join(", ")}.`,
+    );
+  }
+
+  if (isServiceRoleKey(publishableKey)) {
+    throw new Error(
+      "A Supabase service-role key cannot be used in the browser. Configure the public anon/publishable key instead.",
     );
   }
 

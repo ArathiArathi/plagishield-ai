@@ -20,14 +20,57 @@ test("user auth middleware accepts only publishable credentials and bearer token
   assert.doesNotMatch(source, /SUPABASE_SERVICE_ROLE_KEY/);
 });
 
-test("analysis queue uses an atomic pending-to-processing claim", async () => {
-  const source = await read("../src/lib/analysis.functions.ts");
-  const queue = source.slice(source.indexOf("export const processQueue"));
-  assert.match(queue, /\.eq\("status", "pending"\)[\s\S]*?\.select\("id"\)/);
-  assert.match(queue, /if \(!claimed\) return \{ started: false as const, reason: "claimed" as const \}/);
-  assert.match(queue, /const res = await execute\(ctx/);
-  assert.match(queue, /return \{ started: true as const, \.\.\.res \}/);
+test("realtime publication migration closes each PL/pgSQL conditional correctly", async () => {
+  const migration = await read(
+    "../supabase/migrations/20261129184222_enable_workspace_realtime.sql",
+  );
+  const blocks = [...migration.matchAll(/do\s+\$\$([\s\S]*?)\$\$;/gi)];
+  assert.equal(blocks.length, 2);
+  for (const [, body] of blocks) {
+    assert.match(body, /if not exists[\s\S]*?\)\s*then[\s\S]*?end if;\s*end;/i);
+  }
 });
+
+test("analysis queue claims pending jobs atomically and recovers abandoned work", async () => {
+  const source = await read("../src/lib/analysis.functions.ts");
+  const queue = source.slice(source.indexOf("async function processNextAnalysis"), source.indexOf("/** Called by the authenticated-secret cron endpoint"));
+  assert.match(queue, /\.eq\("status", "pending"\)[\s\S]*?\.select\("id,attempt_count"\)/);
+  assert.match(queue, /if \(!claimed\) return \{ started: false as const, reason: "claimed" as const \}/);
+  assert.match(queue, /const result = await execute\(/);
+  assert.match(source, /recoverStaleAnalyses/);
+  assert.match(source, /HEARTBEAT_MS/);
+  assert.match(source, /attempt_count/);
+});
+
+test("analysis requests enqueue work and a secured cron worker runs without a browser session", async () => {
+  const functions = await read("../src/lib/analysis.functions.ts");
+  const route = await read("../src/routes/api/cron/analysis-worker.ts");
+  const migration = await read("../supabase/migrations/20261129160000_add_analysis_queue_reliability.sql");
+  const schedule = await read("../supabase/worker/setup-analysis-worker-cron.sql");
+  const enqueue = functions.slice(functions.indexOf("export const runAnalysis"), functions.indexOf("/** Browser fast path"));
+
+  assert.doesNotMatch(enqueue, /execute\(/);
+  assert.match(enqueue, /status: "pending"/);
+  assert.match(enqueue, /attempt_count: 0/);
+  assert.match(route, /ANALYSIS_WORKER_SECRET/);
+  assert.match(route, /timingSafeEqual/);
+  assert.match(route, /processBackgroundAnalysisQueue/);
+  const routeTree = await read("../src/routeTree.gen.ts");
+  assert.match(routeTree, /ApiCronAnalysisWorkerRouteImport/);
+  assert.match(routeTree, /\/api\/cron\/analysis-worker/);
+  assert.match(migration, /attempt_count SMALLINT NOT NULL DEFAULT 0/);
+  assert.match(migration, /ignore_references BOOLEAN NOT NULL DEFAULT TRUE/);
+  assert.match(schedule, /cron\.schedule/);
+  assert.match(schedule, /\* \* \* \* \*/);
+  assert.match(schedule, /vault\.decrypted_secrets/);
+});
+test("analysis worker commits and fails jobs only while it owns the attempt lease", async () => {
+  const source = await read("../src/lib/analysis.functions.ts");
+  assert.match(source, /\.eq\("attempt_count", data\.attemptCount\)/);
+  assert.match(source, /\.select\("id"\)\s*\.maybeSingle\(\)/);
+  assert.match(source, /if \(failedAnalysis\)/);
+});
+
 
 test("analysis page does not update processing status before the worker validates the request", async () => {
   const source = await read("../src/routes/analysis.tsx");

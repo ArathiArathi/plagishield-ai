@@ -40,3 +40,7 @@ lerna-debug.log*
 
 # Consented model-evaluation exports can contain excerpts from private submissions.
 training-exports/
+
+# Supabase local generated state and secrets
+supabase/.temp/
+supabase/.temp/**
