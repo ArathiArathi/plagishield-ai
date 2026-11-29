@@ -37,3 +37,6 @@ lerna-debug.log*
 *.njsproj
 *.sln
 *.sw?
+
+# Consented model-evaluation exports can contain excerpts from private submissions.
+training-exports/
