@@ -57,6 +57,19 @@ describe("Security Protocols & Rate Limiting", () => {
 
 // Regression guards for the source-level integration contracts that previously
 // allowed privileged Supabase operations to silently use a publishable key.
+describe("Analysis queue ownership", () => {
+  it("does not claim pending jobs before the guarded worker validates ownership", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const source = await readFile(
+      new URL("../analysis.functions.ts", import.meta.url),
+      "utf8",
+    );
+    const queueHandler = source.slice(source.indexOf("export const processQueue"));
+    expect(queueHandler).toContain("return execute(ctx");
+    expect(queueHandler).not.toContain('.eq("status", "pending")\n      .select("id")');
+  });
+});
+
 describe("Supabase integration configuration", () => {
   it("requires a dedicated service-role key for admin operations", async () => {
     const { readFile } = await import("node:fs/promises");
