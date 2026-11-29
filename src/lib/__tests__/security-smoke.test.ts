@@ -53,3 +53,29 @@ describe("Security Protocols & Rate Limiting", () => {
     else delete process.env.GEMINI_API_KEY;
   });
 });
+
+
+// Regression guards for the source-level integration contracts that previously
+// allowed privileged Supabase operations to silently use a publishable key.
+describe("Supabase integration configuration", () => {
+  it("requires a dedicated service-role key for admin operations", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const source = await readFile(
+      new URL("../../integrations/supabase/client.server.ts", import.meta.url),
+      "utf8",
+    );
+    expect(source).toContain("process.env.SUPABASE_SERVICE_ROLE_KEY");
+    expect(source).not.toContain("process.env.SUPABASE_PUBLISHABLE_KEY");
+    expect(source).not.toContain("process.env.VITE_SUPABASE_PUBLISHABLE_KEY");
+  });
+
+  it("does not let auth middleware silently fall back to service-role credentials", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const source = await readFile(
+      new URL("../../integrations/supabase/auth-middleware.ts", import.meta.url),
+      "utf8",
+    );
+    expect(source).toContain("VITE_SUPABASE_PUBLISHABLE_KEY");
+    expect(source).not.toContain("SUPABASE_SERVICE_ROLE_KEY");
+  });
+});
