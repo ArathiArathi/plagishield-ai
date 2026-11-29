@@ -7,6 +7,15 @@ after a running job finishes. A scheduled worker also checks the queue every
 minute as a recovery fallback, so processing continues after the user closes
 the tab, signs out, or navigates away.
 
+## Temporary pause
+
+Analysis is currently paused by `ANALYSIS_QUEUE_ENABLED` in
+`src/lib/analysis-queue.ts`. While it is `false`, the worker does not claim
+pending jobs, uploads do not add analysis jobs, and re-analysis is disabled.
+Existing pending jobs are preserved; setting the flag to `true` and deploying
+will allow the worker to process them again. A job already being processed
+when the pause is deployed may finish.
+
 ## Behaviour
 
 - Upload and re-analysis requests enqueue jobs and return immediately.

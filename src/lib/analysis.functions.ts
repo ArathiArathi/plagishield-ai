@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limiter.server";
+import { ANALYSIS_QUEUE_ENABLED } from "@/lib/analysis-queue";
 
 const InputSchema = z.object({
   analysisId: z.string().uuid(),
@@ -351,6 +352,7 @@ async function processNextAnalysis(userId?: string) {
 
 /** Called by the authenticated-secret cron endpoint, with no browser session. */
 export async function processBackgroundAnalysisQueue() {
+  if (!ANALYSIS_QUEUE_ENABLED) return { started: false as const, reason: "paused" as const };
   return processNextAnalysis();
 }
 
@@ -359,6 +361,10 @@ export const runAnalysis = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input) => InputSchema.parse(input))
   .handler(async ({ data, context }) => {
+    if (!ANALYSIS_QUEUE_ENABLED) {
+      return { ok: false as const, error: "Analysis is temporarily paused." };
+    }
+
     const ctx = context as unknown as Ctx;
     const rateLimit = checkRateLimit(ctx.userId, RATE_LIMITS.ANALYSIS_RUN);
     if (!rateLimit.isAllowed) {
