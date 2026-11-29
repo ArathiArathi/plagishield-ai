@@ -325,9 +325,26 @@ export const processQueue = createServerFn({ method: "POST" })
       };
     }
 
-    // execute() performs the guarded status transition after re-validating
-    // the document, analysis, and version ownership chain. Do not claim the row
-    // here: doing so previously caused the queue to race against execute().
+    // Atomically claim this pending item so concurrent queue pollers cannot
+    // start the same document twice. The ownership-scoped query above ensures
+    // that only this user's document can be claimed.
+    const { data: claimed, error: claimError } = await supabaseAdmin
+      .from("analyses")
+      .update({
+        status: "processing",
+        error: null,
+        results: { stage: "extracting", stage_pct: STAGE_PCT.extracting },
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", next.id)
+      .eq("status", "pending")
+      .select("id")
+      .maybeSingle();
+    if (claimError) throw claimError;
+    if (!claimed) return { started: false as const, reason: "claimed" as const };
+
+    // Execute the pipeline; execute() re-validates the ownership chain before
+    // it downloads the private object and writes results.
     const res = await execute(ctx, {
       analysisId: next.id,
       documentId: next.document_id,
