@@ -67,3 +67,30 @@ test("all first-level app routes exist for sidebar navigation and 404 recovery l
   assert.match(tree, /to=\{item\.url\}/);
   assert.match(root, /to="\/analysis"/);
 });
+
+
+test("production auth redirects always use the canonical PlagiShield origin", async () => {
+  const appUrl = await read("../src/lib/app-url.ts");
+  const start = await read("../src/start.ts");
+  const root = await read("../src/routes/__root.tsx");
+  const home = await read("../src/routes/index.tsx");
+  const login = await read("../src/routes/login.tsx");
+  const register = await read("../src/routes/register.tsx");
+  const forgot = await read("../src/routes/forgot-password.tsx");
+  const verify = await read("../src/routes/verify-email.tsx");
+
+  assert.match(appUrl, /https:\\/\\/plagishieldai\\.vercel\\.app/);
+  assert.match(start, /canonicalHostMiddleware/);
+  assert.match(start, /status: 308/);
+  assert.match(start, /requestMiddleware: \\[canonicalHostMiddleware/);
+  assert.doesNotMatch(root, /rel: "canonical"/);
+  assert.match(home, /rel: "canonical", href: APP_URLS\\.home/);
+  assert.match(login, /APP_URLS\\.authCallback/);
+  assert.match(register, /APP_URLS\\.authCallback/);
+  assert.match(register, /APP_URLS\\.home/);
+  assert.match(forgot, /APP_URLS\\.passwordReset/);
+  assert.match(verify, /APP_URLS\\.home/);
+  for (const source of [login, register, forgot, verify]) {
+    assert.doesNotMatch(source, /window\\.location\\.origin/);
+  }
+});
