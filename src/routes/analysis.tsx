@@ -131,7 +131,7 @@ function AnalysisPage() {
   const queryClient = useQueryClient();
   const runAnalysisFn = useServerFn(runAnalysis);
   const { data, isPending } = useWorkspaceData();
-  const { drain: drainQueue } = useAnalysisQueue({ autoStart: true });
+  useAnalysisQueue({ autoStart: true });
   const [tab, setTab] = useState("highlights");
   const [rerunning, setRerunning] = useState(false);
 
