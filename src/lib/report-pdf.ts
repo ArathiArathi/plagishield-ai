@@ -73,6 +73,10 @@ export type ReportResults = {
   citations?: { total?: number; verified?: number; issues?: string[] };
   composition?: PdfCompositionSlice[];
   issues?: PdfIssue[];
+  ai_summary?: {
+    executiveSummary?: string;
+    keyRecommendations?: string[];
+  };
 };
 
 export type ReportInput = {
@@ -1255,6 +1259,362 @@ function recommendations(input: ReportInput): Array<[string, string, string]> {
   return actions;
 }
 
+/* ---------------------------------------------- visual graphs & charts */
+
+const CHART_COLORS: Array<[number, number, number]> = [
+  [16, 185, 129], // Emerald (Original)
+  [220, 38, 38],  // Coral Red (Matched)
+  [37, 99, 235],  // Royal Blue (Quoted/Cited)
+  [217, 119, 6],  // Amber (Excluded / AI)
+  [124, 58, 237], // Purple
+];
+
+function drawPieSlice(
+  doc: jsPDF,
+  cx: number,
+  cy: number,
+  r: number,
+  startDeg: number,
+  endDeg: number,
+  color: [number, number, number],
+) {
+  const step = 4;
+  doc.setFillColor(...color);
+  doc.setDrawColor(...color);
+  for (let a = startDeg; a < endDeg; a += step) {
+    const a1 = (a * Math.PI) / 180;
+    const a2 = (Math.min(endDeg, a + step) * Math.PI) / 180;
+    const x1 = cx + r * Math.cos(a1);
+    const y1 = cy + r * Math.sin(a1);
+    const x2 = cx + r * Math.cos(a2);
+    const y2 = cy + r * Math.sin(a2);
+    doc.triangle(cx, cy, x1, y1, x2, y2, "F");
+  }
+}
+
+function drawScoreCards(ctx: Ctx, input: ReportInput) {
+  const { doc } = ctx;
+  ensure(ctx, 28);
+  const gap = 4;
+  const cardW = (W - 2 * M - 3 * gap) / 4;
+  const cardH = 22;
+
+  const sim = Math.min(100, Math.max(0, Number(input.similarity ?? 0)));
+  const ai = Math.min(100, Math.max(0, Number(input.ai ?? 0)));
+  const gram = Math.min(100, Math.max(0, Number(input.grammar ?? 0)));
+  const cit = Math.min(100, Math.max(0, Number(input.citation ?? 0)));
+
+  const cards: Array<{
+    label: string;
+    value: string;
+    pct: number;
+    color: [number, number, number];
+  }> = [
+    {
+      label: "Similarity Index",
+      value: `${sim.toFixed(1)}%`,
+      pct: sim,
+      color: sim >= 25 ? [220, 38, 38] : sim >= 12 ? [217, 119, 6] : [16, 185, 129],
+    },
+    {
+      label: "AI Pattern Signal",
+      value: `${ai.toFixed(1)}%`,
+      pct: ai,
+      color: ai >= 40 ? [217, 119, 6] : [79, 70, 229],
+    },
+    {
+      label: "Grammar Score",
+      value: `${gram.toFixed(0)}%`,
+      pct: gram,
+      color: gram >= 80 ? [5, 150, 105] : [2, 132, 199],
+    },
+    {
+      label: "Citation Health",
+      value: `${cit.toFixed(0)}%`,
+      pct: cit,
+      color: cit >= 80 ? [124, 58, 237] : [217, 119, 6],
+    },
+  ];
+
+  cards.forEach((c, idx) => {
+    const x = M + idx * (cardW + gap);
+    const y = ctx.y;
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(...LINE);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(x, y, cardW, cardH, 2, 2, "FD");
+
+    // Top accent bar
+    doc.setFillColor(...c.color);
+    doc.roundedRect(x, y, cardW, 2, 1, 1, "F");
+
+    doc.setFont("helvetica", "normal").setFontSize(7.5).setTextColor(...MUTED);
+    doc.text(c.label, x + 3, y + 7);
+
+    doc.setFont("helvetica", "bold").setFontSize(13).setTextColor(...NAVY);
+    doc.text(c.value, x + 3, y + 14.5);
+
+    // Progress bar background
+    const barW = cardW - 6;
+    doc.setFillColor(226, 232, 240);
+    doc.roundedRect(x + 3, y + 17.5, barW, 2, 0.8, 0.8, "F");
+    const fillW = Math.max(2, (barW * c.pct) / 100);
+    doc.setFillColor(...c.color);
+    doc.roundedRect(x + 3, y + 17.5, fillW, 2, 0.8, 0.8, "F");
+  });
+
+  ctx.y += cardH + 7;
+}
+
+function drawCompositionDonutChart(ctx: Ctx, input: ReportInput) {
+  const { doc } = ctx;
+  const rawSlices = (input.results.composition ?? []).filter((s) => s && s.words >= 0);
+  const sim = Math.min(100, Math.max(0, Number(input.similarity ?? 0)));
+  const slices =
+    rawSlices.length > 0
+      ? rawSlices
+      : [
+          { category: "Original Content", percent: Math.max(0, 100 - sim), words: 0 },
+          { category: "Matched Similarity", percent: sim, words: 0 },
+        ];
+
+  const totalPct = slices.reduce((acc, s) => acc + Math.max(0, Number(s.percent ?? 0)), 0) || 100;
+
+  ensure(ctx, 56);
+  const boxY = ctx.y;
+  const boxH = 50;
+  doc.setFillColor(250, 251, 253);
+  doc.setDrawColor(...LINE);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(M, boxY, W - 2 * M, boxH, 2, 2, "FD");
+
+  doc.setFont("helvetica", "bold").setFontSize(8.5).setTextColor(...NAVY);
+  doc.text("Document Originality & Composition Breakdown", M + 4, boxY + 6);
+
+  const cx = M + 26;
+  const cy = boxY + 29;
+  const outerR = 16;
+  const innerR = 9.5;
+
+  let currentDeg = -90;
+  slices.forEach((s, idx) => {
+    const pct = Math.max(0, Number(s.percent ?? 0));
+    const sweep = (pct / totalPct) * 360;
+    if (sweep > 0.5) {
+      const lower = s.category.toLowerCase();
+      const color: [number, number, number] = lower.includes("original")
+        ? [16, 185, 129]
+        : lower.includes("match") || lower.includes("similar")
+          ? [220, 38, 38]
+          : lower.includes("quot") || lower.includes("cit")
+            ? [37, 99, 235]
+            : CHART_COLORS[idx % CHART_COLORS.length]!;
+      drawPieSlice(doc, cx, cy, outerR, currentDeg, currentDeg + sweep, color);
+      currentDeg += sweep;
+    }
+  });
+
+  // White inner donut hole
+  doc.setFillColor(250, 251, 253);
+  doc.circle(cx, cy, innerR, "F");
+
+  // Center label
+  const originalPct = Math.max(0, 100 - sim);
+  doc.setFont("helvetica", "bold").setFontSize(10).setTextColor(...NAVY);
+  doc.text(`${originalPct.toFixed(0)}%`, cx, cy + 1, { align: "center" });
+  doc.setFont("helvetica", "normal").setFontSize(6).setTextColor(...MUTED);
+  doc.text("ORIGINAL", cx, cy + 4.5, { align: "center" });
+
+  // Legend on the right
+  let ly = boxY + 15;
+  const lx = M + 52;
+  slices.slice(0, 5).forEach((s, idx) => {
+    const lower = s.category.toLowerCase();
+    const color: [number, number, number] = lower.includes("original")
+      ? [16, 185, 129]
+      : lower.includes("match") || lower.includes("similar")
+        ? [220, 38, 38]
+        : lower.includes("quot") || lower.includes("cit")
+          ? [37, 99, 235]
+          : CHART_COLORS[idx % CHART_COLORS.length]!;
+    doc.setFillColor(...color);
+    doc.roundedRect(lx, ly - 2.7, 3.2, 3.2, 0.6, 0.6, "F");
+    doc.setFont("helvetica", "bold").setFontSize(8).setTextColor(...NAVY);
+    doc.text(sanitizePdfText(s.category), lx + 5.5, ly);
+    doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(...MUTED);
+    const metaStr =
+      s.words > 0
+        ? `${Number(s.percent ?? 0).toFixed(1)}% (${Number(s.words).toLocaleString()} words)`
+        : `${Number(s.percent ?? 0).toFixed(1)}%`;
+    doc.text(metaStr, W - M - 5, ly, { align: "right" });
+    ly += 7;
+  });
+
+  ctx.y = boxY + boxH + 6;
+}
+
+function drawSourceBarChart(ctx: Ctx, sourceMap: SourceIndexMap) {
+  const matches = sourceMap.matches.slice(0, 6);
+  if (matches.length === 0) return;
+
+  const { doc } = ctx;
+  const barAreaH = 12 + matches.length * 8.5;
+  ensure(ctx, barAreaH + 6);
+
+  const boxY = ctx.y;
+  doc.setFillColor(250, 251, 253);
+  doc.setDrawColor(...LINE);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(M, boxY, W - 2 * M, barAreaH, 2, 2, "FD");
+
+  doc.setFont("helvetica", "bold").setFontSize(8.5).setTextColor(...NAVY);
+  doc.text("Top Matched Sources Distribution (% Overlap)", M + 4, boxY + 6);
+
+  const maxSim = Math.max(10, ...matches.map((m) => Number(m.similarity ?? 0)));
+  const labelW = 68;
+  const barMaxW = W - 2 * M - labelW - 32;
+  let ry = boxY + 13;
+
+  matches.forEach((m) => {
+    doc.setFillColor(...m.palette.badgeBg);
+    doc.roundedRect(M + 4, ry - 2.8, 4.5, 3.6, 0.7, 0.7, "F");
+    doc.setFont("helvetica", "bold").setFontSize(6.5).setTextColor(255, 255, 255);
+    doc.text(String(m.index), M + 6.25, ry, { align: "center" });
+
+    doc.setFont("helvetica", "normal").setFontSize(7.5).setTextColor(...NAVY);
+    const shortName =
+      m.source.length > 34 ? sanitizePdfText(m.source.slice(0, 34)) + "..." : sanitizePdfText(m.source);
+    doc.text(shortName, M + 10.5, ry);
+
+    const barX = M + labelW;
+    doc.setFillColor(226, 232, 240);
+    doc.roundedRect(barX, ry - 2.8, barMaxW, 3.6, 0.8, 0.8, "F");
+    const w = Math.max(2, (Number(m.similarity ?? 0) / maxSim) * barMaxW);
+    doc.setFillColor(...m.palette.primary);
+    doc.roundedRect(barX, ry - 2.8, w, 3.6, 0.8, 0.8, "F");
+
+    doc.setFont("helvetica", "bold").setFontSize(7.5).setTextColor(...m.palette.primary);
+    doc.text(`${Number(m.similarity ?? 0).toFixed(1)}%`, W - M - 4, ry, { align: "right" });
+    ry += 8.2;
+  });
+
+  ctx.y = boxY + barAreaH + 6;
+}
+
+function drawSeverityBarChart(ctx: Ctx, input: ReportInput) {
+  const issues = input.results.issues ?? [];
+  if (issues.length === 0) return;
+
+  const counts = { high: 0, medium: 0, low: 0 };
+  for (const i of issues) {
+    const s = (i.severity ?? "low").toLowerCase();
+    if (s === "high") counts.high += 1;
+    else if (s === "medium") counts.medium += 1;
+    else counts.low += 1;
+  }
+  const total = counts.high + counts.medium + counts.low;
+  if (total === 0) return;
+
+  const { doc } = ctx;
+  ensure(ctx, 26);
+  const boxY = ctx.y;
+  const boxH = 20;
+
+  doc.setFillColor(250, 251, 253);
+  doc.setDrawColor(...LINE);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(M, boxY, W - 2 * M, boxH, 2, 2, "FD");
+
+  doc.setFont("helvetica", "bold").setFontSize(8.5).setTextColor(...NAVY);
+  doc.text(`Issue Severity Breakdown (${total} Total Findings)`, M + 4, boxY + 6);
+
+  const barX = M + 4;
+  const barW = W - 2 * M - 8;
+  const barY = boxY + 9;
+  const barH = 4;
+
+  let curX = barX;
+  const segments: Array<{ label: string; count: number; color: [number, number, number] }> = [
+    { label: "High", count: counts.high, color: [220, 38, 38] },
+    { label: "Medium", count: counts.medium, color: [217, 119, 6] },
+    { label: "Low", count: counts.low, color: [2, 132, 199] },
+  ];
+
+  segments.forEach((seg) => {
+    if (seg.count <= 0) return;
+    const w = (seg.count / total) * barW;
+    doc.setFillColor(...seg.color);
+    doc.rect(curX, barY, w, barH, "F");
+    curX += w;
+  });
+
+  // Legend below bar
+  let lx = M + 4;
+  const ly = boxY + 17;
+  segments.forEach((seg) => {
+    doc.setFillColor(...seg.color);
+    doc.roundedRect(lx, ly - 2.3, 2.8, 2.8, 0.5, 0.5, "F");
+    doc.setFont("helvetica", "normal").setFontSize(7.5).setTextColor(60, 70, 85);
+    const txt = `${seg.label}: ${seg.count}`;
+    doc.text(txt, lx + 4.2, ly);
+    lx += 10 + doc.getTextWidth(txt) + 8;
+  });
+
+  ctx.y = boxY + boxH + 6;
+}
+
+function visualDashboardSection(ctx: Ctx, input: ReportInput, sourceMap: SourceIndexMap) {
+  sectionTitle(ctx, "Visual Analytics & Integrity Metrics");
+  drawScoreCards(ctx, input);
+  drawCompositionDonutChart(ctx, input);
+  drawSourceBarChart(ctx, sourceMap);
+  drawSeverityBarChart(ctx, input);
+}
+
+function aiExecutiveSummarySection(ctx: Ctx, input: ReportInput) {
+  const aiSummary = input.results.ai_summary;
+  if (!aiSummary?.executiveSummary) return;
+
+  sectionTitle(ctx, "Gemini AI Executive Assessment");
+  const { doc } = ctx;
+  const safeSummary = sanitizePdfText(aiSummary.executiveSummary);
+  const lines = doc.splitTextToSize(safeSummary, W - 2 * M - 10) as string[];
+  const recs = aiSummary.keyRecommendations ?? [];
+  const boxH = lines.length * 4.2 + (recs.length > 0 ? recs.length * 4.5 + 8 : 6) + 6;
+
+  ensure(ctx, boxH + 4);
+  const boxY = ctx.y;
+  doc.setFillColor(239, 246, 255);
+  doc.setDrawColor(147, 197, 253);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(M, boxY, W - 2 * M, boxH, 2, 2, "FD");
+
+  doc.setFont("helvetica", "bold").setFontSize(8.5).setTextColor(...ACCENT);
+  doc.text("AI-Assisted Document Review", M + 5, boxY + 6);
+
+  doc.setFont("helvetica", "normal").setFontSize(8.5).setTextColor(...NAVY);
+  lines.forEach((l, i) => {
+    doc.text(l, M + 5, boxY + 11.5 + i * 4.2);
+  });
+
+  if (recs.length > 0) {
+    let ry = boxY + 13 + lines.length * 4.2;
+    doc.setFont("helvetica", "bold").setFontSize(8).setTextColor(...NAVY);
+    doc.text("Key Recommendations:", M + 5, ry);
+    ry += 4.5;
+    doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(50, 60, 75);
+    recs.forEach((r) => {
+      const rLines = doc.splitTextToSize(`* ${sanitizePdfText(r)}`, W - 2 * M - 12) as string[];
+      rLines.forEach((rl) => {
+        doc.text(rl, M + 6, ry);
+        ry += 4;
+      });
+    });
+  }
+
+  ctx.y = boxY + boxH + 6;
+}
+
 /* ------------------------------------------------------------------ public */
 
 const KIND_TITLE: Record<ReportKind, string> = {
@@ -1277,6 +1637,10 @@ export function buildReport(kind: ReportKind, input: ReportInput): jsPDF {
   // Document metadata block
   sectionTitle(ctx, "Submission & Audit Record");
   documentBlock(ctx, input);
+
+  // Visual graphs & integrity charts
+  visualDashboardSection(ctx, input, sourceMap);
+  aiExecutiveSummarySection(ctx, input);
 
   // Specialized sections and highlighted issues based on report type
   if (kind === "similarity") {

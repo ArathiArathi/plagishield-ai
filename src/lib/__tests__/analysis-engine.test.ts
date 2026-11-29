@@ -256,4 +256,62 @@ describe("PDF Report Generation with Source Index & Highlights", () => {
     expect(res.text).not.toContain("ĉÑ");
     expect(res.text).not.toContain("ĉé");
   });
+
+  it("includes visual analytics graphs and AI executive assessment in PDF report", () => {
+    const doc = buildReport("full", {
+      documentName: "visual-test.pdf",
+      fileType: "pdf",
+      version: 1,
+      analysisId: "VIS-001",
+      generatedAt: "2026-11-29",
+      similarity: 24.5,
+      ai: 18,
+      grammar: 91,
+      citation: 85,
+      results: {
+        document_text: "Sample academic paragraph for visual analytics verification.",
+        meta: { words: 500 },
+        composition: [
+          { category: "Original Content", percent: 75.5, words: 377 },
+          { category: "Matched Similarity", percent: 24.5, words: 123 },
+        ],
+        plagiarism: {
+          matched_words: 123,
+          eligible_words: 500,
+          matches: [
+            {
+              source: "Journal of IIoT Security",
+              similarity: 24.5,
+              matched_words: 123,
+              snippet: "Sample academic paragraph",
+            },
+          ],
+        },
+        issues: [
+          { category: "plagiarism", severity: "high", title: "Overlap", detail: "Matched source" },
+          { category: "grammar", severity: "low", title: "Style", detail: "Passive voice" },
+        ],
+        ai_summary: {
+          executiveSummary: "The paper shows moderate overlap requiring paraphrasing.",
+          keyRecommendations: ["Paraphrase section 2", "Add inline citations"],
+        },
+      },
+    });
+    const output = doc.output("arraybuffer");
+    expect(output.byteLength).toBeGreaterThan(3000);
+    const pdfStr = new TextDecoder("latin1").decode(output);
+    expect(pdfStr).toContain("Visual Analytics & Integrity Metrics");
+    expect(pdfStr).toContain("Gemini AI Executive Assessment");
+  });
+});
+
+describe("Gemini AI Configuration", () => {
+  it("resolves override key and throws descriptive error when no key exists", async () => {
+    const { resolveGeminiApiKey } = await import("../gemini.server");
+    expect(resolveGeminiApiKey("test-gemini-override-key-123")).toBe("test-gemini-override-key-123");
+    const prev = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    expect(() => resolveGeminiApiKey()).toThrow("Gemini API key is not configured");
+    if (prev !== undefined) process.env.GEMINI_API_KEY = prev;
+  });
 });

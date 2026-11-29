@@ -18,8 +18,10 @@ import {
   Loader2,
   Quote,
   Sparkles,
+  Wand2,
 } from "lucide-react";
 import { downloadReport, type ReportInput } from "@/lib/report-pdf";
+import { ImprovementPanel } from "@/components/analysis/ImprovementPanel";
 
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/card";
@@ -501,7 +503,7 @@ function AnalysisPage() {
             <Card className="p-5 min-w-0 overflow-hidden">
               <Tabs value={tab} onValueChange={setTab} className="min-w-0">
                 <div className="overflow-x-auto pb-1">
-                  <TabsList className="grid h-auto min-w-[560px] sm:min-w-0 w-full grid-cols-8">
+                  <TabsList className="grid h-auto min-w-[630px] sm:min-w-0 w-full grid-cols-9">
                     <TabsTrigger value="highlights" className="flex-col gap-1 py-2 text-[11px]">
                       <Highlighter className="h-4 w-4" />
                       Highlights
@@ -533,6 +535,10 @@ function AnalysisPage() {
                     <TabsTrigger value="recs" className="flex-col gap-1 py-2 text-[11px]">
                       <Lightbulb className="h-4 w-4" />
                       Review notes
+                    </TabsTrigger>
+                    <TabsTrigger value="improve" className="flex-col gap-1 py-2 text-[11px]">
+                      <Wand2 className="h-4 w-4" />
+                      Improve Paper
                     </TabsTrigger>
                   </TabsList>
                 </div>
@@ -720,6 +726,16 @@ function AnalysisPage() {
                       </p>
                     </div>
                   ))}
+                </TabsContent>
+
+                <TabsContent value="improve" className="mt-5 space-y-4">
+                  <ImprovementPanel
+                    documentId={selectedDoc.id}
+                    documentName={selectedDoc.name}
+                    similarityScore={Number(analysis.similarity_score ?? 0)}
+                    documentText={excerpt}
+                    matches={matches}
+                  />
                 </TabsContent>
               </Tabs>
             </Card>

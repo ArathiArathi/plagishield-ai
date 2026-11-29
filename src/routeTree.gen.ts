@@ -15,7 +15,9 @@ import { Route as AnalyticsRouteImport } from './routes/analytics'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as DocumentsRouteImport } from './routes/documents'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
+import { Route as HumanizerRouteImport } from './routes/humanizer'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as ReferencesRouteImport } from './routes/references'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as RepositoryRouteImport } from './routes/repository'
@@ -55,9 +57,19 @@ const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
   path: '/forgot-password',
   getParentRoute: () => rootRouteImport,
 } as any)
+const HumanizerRoute = HumanizerRouteImport.update({
+  id: '/humanizer',
+  path: '/humanizer',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReferencesRoute = ReferencesRouteImport.update({
+  id: '/references',
+  path: '/references',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RegisterRoute = RegisterRouteImport.update({
@@ -108,7 +120,9 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof DashboardRoute
   '/documents': typeof DocumentsRoute
   '/forgot-password': typeof ForgotPasswordRoute
+  '/humanizer': typeof HumanizerRoute
   '/login': typeof LoginRoute
+  '/references': typeof ReferencesRoute
   '/register': typeof RegisterRoute
   '/reports': typeof ReportsRoute
   '/repository': typeof RepositoryRoute
@@ -125,7 +139,9 @@ export interface FileRoutesByTo {
   '/dashboard': typeof DashboardRoute
   '/documents': typeof DocumentsRoute
   '/forgot-password': typeof ForgotPasswordRoute
+  '/humanizer': typeof HumanizerRoute
   '/login': typeof LoginRoute
+  '/references': typeof ReferencesRoute
   '/register': typeof RegisterRoute
   '/reports': typeof ReportsRoute
   '/repository': typeof RepositoryRoute
@@ -143,7 +159,9 @@ export interface FileRoutesById {
   '/dashboard': typeof DashboardRoute
   '/documents': typeof DocumentsRoute
   '/forgot-password': typeof ForgotPasswordRoute
+  '/humanizer': typeof HumanizerRoute
   '/login': typeof LoginRoute
+  '/references': typeof ReferencesRoute
   '/register': typeof RegisterRoute
   '/reports': typeof ReportsRoute
   '/repository': typeof RepositoryRoute
@@ -162,7 +180,9 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/documents'
     | '/forgot-password'
+    | '/humanizer'
     | '/login'
+    | '/references'
     | '/register'
     | '/reports'
     | '/repository'
@@ -179,7 +199,9 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/documents'
     | '/forgot-password'
+    | '/humanizer'
     | '/login'
+    | '/references'
     | '/register'
     | '/reports'
     | '/repository'
@@ -196,7 +218,9 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/documents'
     | '/forgot-password'
+    | '/humanizer'
     | '/login'
+    | '/references'
     | '/register'
     | '/reports'
     | '/repository'
@@ -214,7 +238,9 @@ export interface RootRouteChildren {
   DashboardRoute: typeof DashboardRoute
   DocumentsRoute: typeof DocumentsRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
+  HumanizerRoute: typeof HumanizerRoute
   LoginRoute: typeof LoginRoute
+  ReferencesRoute: typeof ReferencesRoute
   RegisterRoute: typeof RegisterRoute
   ReportsRoute: typeof ReportsRoute
   RepositoryRoute: typeof RepositoryRoute
@@ -269,11 +295,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ForgotPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/humanizer': {
+      id: '/humanizer'
+      path: '/humanizer'
+      fullPath: '/humanizer'
+      preLoaderRoute: typeof HumanizerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login': {
       id: '/login'
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/references': {
+      id: '/references'
+      path: '/references'
+      fullPath: '/references'
+      preLoaderRoute: typeof ReferencesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/register': {
@@ -342,7 +382,9 @@ const rootRouteChildren: RootRouteChildren = {
   DashboardRoute: DashboardRoute,
   DocumentsRoute: DocumentsRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
+  HumanizerRoute: HumanizerRoute,
   LoginRoute: LoginRoute,
+  ReferencesRoute: ReferencesRoute,
   RegisterRoute: RegisterRoute,
   ReportsRoute: ReportsRoute,
   RepositoryRoute: RepositoryRoute,

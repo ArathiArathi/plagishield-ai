@@ -1,4 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
 import {
   AlertTriangle,
   Bot,
@@ -6,11 +8,15 @@ import {
   FileBarChart,
   FileSearch,
   FileStack,
+  Loader2,
   Quote,
+  Sparkles,
   SpellCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import { downloadReport, type ReportInput, type ReportKind } from "@/lib/report-pdf";
+import { generateReportSummaryFn } from "@/lib/gemini.functions";
+import { useGeminiSettings } from "@/hooks/use-gemini-settings";
 
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/card";
@@ -105,6 +111,9 @@ function ReportsPage() {
   const { doc } = Route.useSearch();
   const navigate = Route.useNavigate();
   const { data, isLoading } = useWorkspaceData();
+  const { settings, geminiRequestOpts } = useGeminiSettings();
+  const generateAiSummary = useServerFn(generateReportSummaryFn);
+  const [aiDownloading, setAiDownloading] = useState(false);
 
   const analyses = (data?.analyses ?? []).filter((a) => a.status === "completed");
   const reportable = (data?.documents ?? []).filter((d) =>
@@ -246,6 +255,42 @@ function ReportsPage() {
     },
   ];
 
+  const downloadWithAiSummary = async () => {
+    if (!settings.enabled) {
+      toast.error("Gemini AI is disabled in Settings > Gemini AI.");
+      return;
+    }
+    setAiDownloading(true);
+    try {
+      const summary = await generateAiSummary({
+        data: {
+          documentName: reportInput.documentName,
+          similarity: reportInput.similarity,
+          aiScore: reportInput.ai ?? 0,
+          grammarScore: reportInput.grammar ?? 0,
+          citationScore: reportInput.citation ?? 0,
+          matchesCount: reportInput.results.plagiarism?.matches?.length ?? 0,
+          textExcerpt:
+            reportInput.results.document_text ?? reportInput.results.text_excerpt ?? "",
+          ...geminiRequestOpts,
+        },
+      });
+      const enrichedInput: ReportInput = {
+        ...reportInput,
+        results: {
+          ...reportInput.results,
+          ai_summary: summary,
+        },
+      };
+      downloadReport("full", enrichedInput);
+      toast.success("AI-Enhanced Comprehensive Dossier downloaded");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to generate AI summary.");
+    } finally {
+      setAiDownloading(false);
+    }
+  };
+
   const download = (kind: ReportKind) => {
     try {
       downloadReport(kind, reportInput);
@@ -287,6 +332,14 @@ function ReportsPage() {
                 ))}
               </SelectContent>
             </Select>
+            <Button variant="outline" size="sm" onClick={downloadWithAiSummary} disabled={aiDownloading}>
+              {aiDownloading ? (
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+              ) : (
+                <Sparkles className="mr-1.5 h-4 w-4 text-primary" />
+              )}
+              {aiDownloading ? "Generating AI Summary..." : "AI Summary & PDF"}
+            </Button>
             <Button size="sm" onClick={downloadAll}>
               <Download className="mr-1.5 h-4 w-4" />
               Download Full Dossier (PDF)
