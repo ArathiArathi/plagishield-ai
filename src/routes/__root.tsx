@@ -136,10 +136,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           "Enterprise plagiarism intelligence and content authenticity for students, researchers, and institutions.",
       },
       { name: "theme-color", content: "#0B132B" },
-      { property: "og:url", content: "https://plagishieldai.vercel.app/" },
     ],
     links: [
-      { rel: "canonical", href: "https://plagishieldai.vercel.app/" },
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
       { rel: "alternate icon", href: "/favicon.ico" },
       { rel: "apple-touch-icon", href: "/logo-icon.svg" },
