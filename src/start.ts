@@ -1,9 +1,35 @@
 import { createStart, createMiddleware, createCsrfMiddleware } from "@tanstack/react-start";
+import { getRequest } from "@tanstack/react-start/server";
+import { APP_ORIGIN } from "./lib/app-url";
 
 import { renderErrorPage } from "./lib/error-page";
 import { attachSupabaseAuth } from "@/integrations/supabase/auth-attacher";
 
 const csrfMiddleware = createCsrfMiddleware({ filter: (ctx) => ctx.handlerType === "serverFn" });
+
+const CANONICAL_HOST = new URL(APP_ORIGIN).host;
+
+// All production and preview Vercel hostnames converge on the public application URL.
+// Keep local development hosts untouched so `npm run dev` remains usable.
+const canonicalHostMiddleware = createMiddleware().server(async ({ next }) => {
+  const request = getRequest();
+  const requestUrl = new URL(request.url);
+  const hostname = requestUrl.hostname.toLowerCase();
+  const isLocalHost =
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname === "[::1]" ||
+    hostname.endsWith(".localhost");
+
+  if (hostname === CANONICAL_HOST || isLocalHost) return next();
+
+  requestUrl.protocol = "https:";
+  requestUrl.host = CANONICAL_HOST;
+  return new Response(null, {
+    status: 308,
+    headers: { Location: requestUrl.toString(), "Cache-Control": "no-store" },
+  });
+});
 
 const SECURITY_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
@@ -38,5 +64,5 @@ const errorMiddleware = createMiddleware().server(async ({ next }) => {
 
 export const startInstance = createStart(() => ({
   functionMiddleware: [attachSupabaseAuth],
-  requestMiddleware: [csrfMiddleware, securityHeadersMiddleware, errorMiddleware],
+  requestMiddleware: [canonicalHostMiddleware, csrfMiddleware, securityHeadersMiddleware, errorMiddleware],
 }));
