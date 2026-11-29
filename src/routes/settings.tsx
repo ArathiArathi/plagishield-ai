@@ -535,10 +535,10 @@ function SettingsPage() {
           <Card className="p-6 space-y-5">
             <Row
               title="Google Single Sign-On (OAuth)"
-              desc="Authenticate securely with your institutional or personal Google account via Supabase Auth."
+              desc="Google sign-in is available only after the provider and redirect URLs are configured in Supabase Auth."
               control={
                 <Badge variant="secondary" className="bg-success/15 text-success border-success/30">
-                  <CheckCircle2 className="mr-1 h-3 w-3" /> Enabled
+                  <CheckCircle2 className="mr-1 h-3 w-3" /> Verify setup
                 </Badge>
               }
             />
@@ -556,7 +556,7 @@ function SettingsPage() {
             <Row
               title="Two-factor authentication"
               desc="Add an extra layer of protection to your credentials."
-              control={<Switch defaultChecked />}
+              control={<Badge variant="outline">Not configured</Badge>}
             />
             <Separator />
             <Row
@@ -602,8 +602,7 @@ function SettingsPage() {
                 </h3>
               </div>
               <p className="text-xs text-muted-foreground mt-1 max-w-xl">
-                Connect external cloud drives and learning management systems to sync documents
-                automatically into PlagiShield.
+                These connectors are shown for planning only. None currently authenticates with an external provider or transfers files.
               </p>
             </div>
 
