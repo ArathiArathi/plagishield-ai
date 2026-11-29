@@ -244,7 +244,7 @@ test("feedback is owner-scoped, opt-in by default, and requires administrator ap
   assert.match(exporter, /train\.length >= 100 && validation\.length >= 20/);
   assert.match(exporter, /train\.jsonl/);
   assert.match(exporter, /validation\.jsonl/);
-  assert.match(exporter, /systemInstruction:\s*\{\s*role: "system"/);
+  assert.match(exporter, /const systemInstruction = \{\s*role: "system"/);
   assert.match(exporter, /analysis\.document_id/);
   assert.match(exporter, /\.update\(splitKey\)/);
   assert.doesNotMatch(exporter, /aiplatform|tuningJobs\.create|deployModel/);
