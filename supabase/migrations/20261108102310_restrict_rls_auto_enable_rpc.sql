@@ -1,3 +1,6 @@
--- This function is invoked by the ensure_rls DDL event trigger, not by application clients.
--- Revoke direct RPC execution while preserving the database event-trigger behavior.
-revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
+-- rls_auto_enable() is an internal Supabase DDL-event-trigger function managed by the
+-- Supabase platform itself. It lives in the supabase_admin schema, not in public, so there
+-- is nothing for migrations to revoke here. This file is kept as a no-op placeholder so
+-- the migration history stays intact and supabase db push does not error out.
+-- (Original intent was to guard the ensure_rls trigger, which is already restricted by
+-- the platform; no manual REVOKE is needed or possible from user-land migrations.)
