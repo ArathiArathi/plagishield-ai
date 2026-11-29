@@ -40,7 +40,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Progress } from "@/components/ui/progress";
 import { useWorkspaceData } from "@/hooks/use-workspace-data";
 import { secureUserCache } from "@/lib/cache/secure-cache";
-import { ANALYSIS_QUEUE_ENABLED } from "@/lib/analysis-queue";
 import { runAnalysis } from "@/lib/analysis.functions";
 import { HighlightedDocument } from "@/components/analysis/HighlightedDocument";
 import { CompositionChart } from "@/components/analysis/CompositionChart";
@@ -214,10 +213,6 @@ function AnalysisPage() {
   };
 
   const handleRerun = async () => {
-    if (!ANALYSIS_QUEUE_ENABLED) {
-      toast.info("Analysis is temporarily paused.");
-      return;
-    }
     if (!selectedDoc) return;
     setRerunning(true);
     try {
@@ -232,39 +227,15 @@ function AnalysisPage() {
       if (vErr) throw vErr;
       if (!version?.storage_path) throw new Error("Stored file not found for this document");
 
-      let targetAnalysisId = analysis?.id;
-      if (!targetAnalysisId) {
-        // Create an analysis record if one doesn't exist yet
-        const { data: newAnalysis, error: aErr } = await supabase
-          .from("analyses")
-          .insert({
-            document_id: selectedDoc.id,
-            version_id: version.id,
-            status: "pending",
-          })
-          .select("id")
-          .single();
-        if (aErr) throw aErr;
-        targetAnalysisId = newAnalysis.id;
-      }
-
-      // Let the server-side worker own the status transition. Updating the row
-      // here races with ownership checks and can leave a job stuck as processing.
-
       const res = (await runAnalysisFn({
         data: {
-          analysisId: targetAnalysisId,
           documentId: selectedDoc.id,
           versionId: version.id,
           ignoreReferences,
         },
-      })) as { ok: boolean; queued?: boolean; error?: string; retryAfter?: number };
+      })) as { ok: boolean; alreadyProcessing?: boolean; error?: string; retryAfter?: number };
       if (!res.ok) throw new Error(res.error ?? "Analysis failed");
-      toast.success(
-        res.queued
-          ? "Analysis queued. The background worker will continue it automatically."
-          : "Analysis is already running.",
-      );
+      toast.success(res.alreadyProcessing ? "Analysis is already running." : "Analysis completed.");
     } catch (e) {
       const message = e instanceof Error ? e.message : "Could not run analysis";
       if (/504|gateway timeout|timed out/i.test(message)) {
@@ -352,9 +323,7 @@ function AnalysisPage() {
   const status =
     rerunning
       ? "processing"
-      : !ANALYSIS_QUEUE_ENABLED && (!analysis || analysis.status === "pending")
-        ? "paused"
-        : (analysis?.status ?? "pending");
+      : (analysis?.status ?? "pending");
   const isProcessing = rerunning || status === "processing";
 
   const matches = results.plagiarism?.matches ?? [];
@@ -423,15 +392,13 @@ function AnalysisPage() {
             <Button
               size="sm"
               onClick={handleRerun}
-              disabled={isProcessing || !ANALYSIS_QUEUE_ENABLED}
+              disabled={isProcessing}
             >
               {isProcessing ? (
                 <>
                   <Loader2 className="mr-1.5 h-4 w-4 animate-spin motion-reduce:animate-none" />
                   Analyzing…
                 </>
-              ) : !ANALYSIS_QUEUE_ENABLED ? (
-                "Analysis paused"
               ) : analysis ? (
                 "Re-analyze"
               ) : (
@@ -465,12 +432,8 @@ function AnalysisPage() {
                   <Loader2 className="h-5 w-5 animate-spin text-primary motion-reduce:animate-none" />
                 </div>
               ) : status === "pending" ? (
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-warning/10 text-warning">
-                  <Loader2 className="h-5 w-5 animate-pulse text-warning motion-reduce:animate-none" />
-                </div>
-              ) : status === "paused" ? (
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
-                  <Activity className="h-5 w-5" />
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                  <FileText className="h-5 w-5" />
                 </div>
               ) : (
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive">
@@ -491,9 +454,7 @@ function AnalysisPage() {
                               ? "Stage 4/4: Bibliographic cross-matching & evidence compilation"
                               : "Checking document text and retrieved source records…"
                       : status === "pending"
-                        ? "Document queued for analysis"
-                        : status === "paused"
-                          ? "Analysis paused"
+                        ? "Ready to analyze"
                         : status === "failed"
                           ? "Analysis encountered an error"
                           : "Ready to analyze"}
@@ -511,9 +472,7 @@ function AnalysisPage() {
                   {status === "processing"
                     ? "Searching connected public indexes. Results depend on the records returned."
                     : status === "pending"
-                    ? "Queued for the background worker. It will continue automatically and will update when it starts."
-                      : status === "paused"
-                        ? "Analysis is paused. Existing queued jobs are saved and will resume when analysis is reactivated."
+                    ? "Run the analysis to process this document."
                       : status === "failed"
                         ? (analysis?.error ?? "An unexpected error occurred during processing.")
                         : "Click 'Run Analysis' to process this document."}
@@ -521,7 +480,7 @@ function AnalysisPage() {
               </div>
             </div>
             {status === "failed" && (
-              <Button size="sm" onClick={handleRerun} disabled={!ANALYSIS_QUEUE_ENABLED}>
+              <Button size="sm" onClick={handleRerun}>
                 Retry Analysis
               </Button>
             )}
@@ -621,7 +580,7 @@ function AnalysisPage() {
                     : "Re-run it to use updated source retrieval, citation exclusions, full-text storage and annotated PDF output."}
                 </p>
               </div>
-              <Button size="sm" onClick={handleRerun} disabled={!ANALYSIS_QUEUE_ENABLED}>
+              <Button size="sm" onClick={handleRerun}>
                 Re-run analysis
               </Button>
             </Card>
@@ -1031,10 +990,8 @@ function AnalysisPage() {
                 >
                   {status === "processing"
                     ? "Live Analysis Running"
-                    : status === "paused"
-                      ? "Paused"
                     : status === "pending"
-                      ? "Queued"
+                      ? "Ready"
                       : "Processing"}
                 </Badge>
               </div>
