@@ -54,7 +54,7 @@ function attachRealtimeListener(queryClient: ReturnType<typeof useQueryClient>) 
       .on("postgres_changes", { event: "*", schema: "public", table: "documents" }, async () => {
         await secureUserCache.invalidateByTag("documents");
         await secureUserCache.invalidateByTag("workspace");
-        activeClients.forEach((qc) => {
+        activeClients.forEach((_count, qc) => {
           qc.invalidateQueries({ queryKey: ["workspace-data"] });
           qc.invalidateQueries({ queryKey: ["documents"] });
         });
