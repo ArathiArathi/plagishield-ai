@@ -17,7 +17,7 @@ export const Route = createFileRoute("/auth/callback")({
   component: AuthCallbackPage,
 });
 
-// Singleton in-flight exchange promise to prevent React StrictMode double-invocation bugs
+// Keep one PKCE exchange promise across React StrictMode's development remount.
 let inFlightCodeExchange: Promise<{ success: boolean; error?: string }> | null = null;
 let lastProcessedCode: string | null = null;
 
@@ -29,171 +29,145 @@ export function AuthCallbackPage() {
   useEffect(() => {
     let active = true;
 
-    async function handleAuth() {
+    const clearAuthResponseFromUrl = () => {
+      if (typeof window === "undefined") return;
+      window.history.replaceState({}, document.title, window.location.pathname);
+    };
+
+    const completeSignIn = (message: string) => {
+      if (!active) return;
+      clearAuthResponseFromUrl();
+      secureUserCache.clearAll();
+      toast.success(message);
+      navigate({ to: "/dashboard", replace: true });
+    };
+
+    const showError = (message: string) => {
+      if (!active) return;
+      const normalized = message.toLowerCase();
+      if (
+        normalized.includes("unsupported provider") ||
+        normalized.includes("provider is not enabled") ||
+        normalized.includes("provider is disabled")
+      ) {
+        setProviderError(true);
+        setErrorMsg(
+          "Google sign-in is not enabled in the Supabase project. Enable Google under Authentication → Providers and configure the OAuth credentials and redirect URLs. Email and password sign-in can still be used.",
+        );
+        return;
+      }
+      setErrorMsg(message);
+      toast.error(message);
+    };
+
+    const handleAuth = async () => {
       try {
         const url = new URL(window.location.href);
         const hashParams = new URLSearchParams(url.hash.replace(/^#/, ""));
-
-        // Check for OAuth error in query or hash fragment
-        const error =
+        const providerErrorCode =
           url.searchParams.get("error") ||
           url.searchParams.get("error_code") ||
           hashParams.get("error") ||
           hashParams.get("error_code");
-
-        const errorDesc =
+        const providerErrorDescription =
           url.searchParams.get("error_description") ||
           url.searchParams.get("message") ||
           hashParams.get("error_description") ||
           hashParams.get("message");
 
-        if (error) {
-          let friendly = errorDesc || error;
-          if (
-            friendly.toLowerCase().includes("unsupported provider") ||
-            friendly.toLowerCase().includes("not enabled")
-          ) {
-            friendly =
-              "Google sign-in is not yet enabled in your Supabase project. You can enable it in the Supabase Dashboard, or sign in directly with email & password.";
-            if (active) setProviderError(true);
-          }
-          if (active) setErrorMsg(friendly);
-          toast.error(friendly);
+        if (providerErrorCode) {
+          showError(providerErrorDescription || providerErrorCode);
           return;
         }
 
-        // Setup onAuthStateChange listener FIRST so any parallel exchange is caught immediately
-        const {
-          data: { subscription },
-        } = supabase.auth.onAuthStateChange((event, s) => {
-          if ((event === "SIGNED_IN" || event === "INITIAL_SESSION") && s) {
-            subscription.unsubscribe();
-            secureUserCache.clearAll();
-            if (typeof window !== "undefined") {
-              window.history.replaceState({}, document.title, window.location.pathname);
-            }
-            toast.success("Signed in successfully");
-            navigate({ to: "/dashboard", replace: true });
-          }
-        });
-
-        // 1. Check if a session is already present
-        const { data: initialData } = await supabase.auth.getSession();
-        if (initialData.session) {
-          subscription.unsubscribe();
-          secureUserCache.clearAll();
-          if (typeof window !== "undefined") {
-            window.history.replaceState({}, document.title, window.location.pathname);
-          }
-          toast.success("Signed in successfully");
-          navigate({ to: "/dashboard", replace: true });
-          return;
-        }
-
-        // 2. Handle Implicit Grant (Hash fragment tokens: #access_token=...&refresh_token=...)
+        // Support legacy implicit-flow callbacks as well as the recommended PKCE flow.
         const accessToken = hashParams.get("access_token");
         const refreshToken = hashParams.get("refresh_token");
         if (accessToken && refreshToken) {
-          const { data: sessionData, error: sessionErr } = await supabase.auth.setSession({
+          const { data, error } = await supabase.auth.setSession({
             access_token: accessToken,
             refresh_token: refreshToken,
           });
-
-          if (!sessionErr && sessionData.session) {
-            subscription.unsubscribe();
-            secureUserCache.clearAll();
-            if (typeof window !== "undefined") {
-              window.history.replaceState({}, document.title, window.location.pathname);
-            }
-            toast.success("Signed in successfully");
-            navigate({ to: "/dashboard", replace: true });
-            return;
-          }
+          if (error) throw error;
+          if (!data.session) throw new Error("Supabase did not establish a session.");
+          completeSignIn("Signed in successfully");
+          return;
         }
 
-        // 3. Handle PKCE authorization code (?code=...)
         const code = url.searchParams.get("code");
         if (code) {
           if (lastProcessedCode !== code) {
             lastProcessedCode = code;
             inFlightCodeExchange = (async () => {
               try {
-                const { error: exchangeErr } = await supabase.auth.exchangeCodeForSession(code);
-                if (!exchangeErr) return { success: true };
-                return { success: false, error: exchangeErr.message };
-              } catch (e: any) {
-                return { success: false, error: e?.message || "Exchange error" };
+                const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+                if (error) return { success: false, error: error.message };
+                if (!data.session) {
+                  const { data: current } = await supabase.auth.getSession();
+                  if (!current.session) {
+                    return {
+                      success: false,
+                      error: "The authorization code was exchanged but no session was created.",
+                    };
+                  }
+                }
+                return { success: true };
+              } catch (error) {
+                return {
+                  success: false,
+                  error: error instanceof Error ? error.message : "Authentication code exchange failed.",
+                };
               }
             })();
           }
 
-          const res = inFlightCodeExchange ? await inFlightCodeExchange : { success: false };
+          const result = inFlightCodeExchange
+            ? await inFlightCodeExchange
+            : { success: false, error: "Authentication exchange was not started." };
+          if (!active) return;
 
-          if (res.success) {
-            subscription.unsubscribe();
-            secureUserCache.clearAll();
-            if (typeof window !== "undefined") {
-              window.history.replaceState({}, document.title, window.location.pathname);
-            }
-            toast.success("Signed in successfully with Google");
-            navigate({ to: "/dashboard", replace: true });
+          if (result.success) {
+            completeSignIn("Your account has been verified and you are signed in.");
             return;
           }
 
-          // If exchangeCodeForSession failed, wait briefly and poll getSession()
-          // because Supabase's internal client may have completed the exchange in parallel
-          for (let attempt = 1; attempt <= 5; attempt++) {
-            await new Promise((r) => setTimeout(r, 350));
-            const { data: checkData } = await supabase.auth.getSession();
-            if (checkData.session) {
-              subscription.unsubscribe();
-              secureUserCache.clearAll();
-              if (typeof window !== "undefined") {
-                window.history.replaceState({}, document.title, window.location.pathname);
-              }
-              toast.success("Signed in successfully with Google");
-              navigate({ to: "/dashboard", replace: true });
-              return;
-            }
+          // Supabase may have stored the session even if a duplicate StrictMode
+          // exchange reported that the one-time authorization code was consumed.
+          const { data: current, error: sessionError } = await supabase.auth.getSession();
+          if (sessionError) throw sessionError;
+          if (current.session) {
+            completeSignIn("Signed in successfully");
+            return;
           }
 
-          subscription.unsubscribe();
-          let friendly = res.error || "Authentication code exchange failed";
-          if (
-            friendly.toLowerCase().includes("code already consumed") ||
-            friendly.toLowerCase().includes("code verifier") ||
-            friendly.toLowerCase().includes("validation_failed")
-          ) {
-            friendly =
-              "Your login session expired or was already processed. Please try signing in again.";
-          }
-          if (active) setErrorMsg(friendly);
-          toast.error(friendly);
+          const message = result.error || "Authentication code exchange failed.";
+          const lower = message.toLowerCase();
+          showError(
+            lower.includes("code already consumed") ||
+              lower.includes("code verifier") ||
+              lower.includes("validation_failed") ||
+              lower.includes("expired")
+              ? "This sign-in or verification link has expired or has already been used. Please request a new link and try again."
+              : message,
+          );
           return;
         }
 
-        // 4. Fallback timeout after 6 seconds
-        const timer = setTimeout(() => {
-          if (active) {
-            subscription.unsubscribe();
-            setErrorMsg("Authentication session was not established. Please try signing in again.");
-          }
-        }, 6000);
+        const { data, error } = await supabase.auth.getSession();
+        if (error) throw error;
+        if (data.session) {
+          completeSignIn("Signed in successfully");
+          return;
+        }
 
-        return () => {
-          clearTimeout(timer);
-          subscription.unsubscribe();
-        };
-      } catch (err) {
-        console.error("[OAuth Callback] Error handling OAuth redirect:", err);
-        const msg = err instanceof Error ? err.message : "Authentication failed";
-        if (active) setErrorMsg(msg);
-        toast.error(msg);
+        showError("No authorization code or active session was found. Please sign in again.");
+      } catch (error) {
+        console.error("[OAuth Callback] Error completing authentication:", error);
+        showError(error instanceof Error ? error.message : "Authentication failed.");
       }
-    }
+    };
 
-    handleAuth();
-
+    void handleAuth();
     return () => {
       active = false;
     };
