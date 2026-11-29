@@ -68,7 +68,7 @@ test("all first-level app routes exist for sidebar navigation and 404 recovery l
   const routeTree = await read("../src/routeTree.gen.ts");
   assert.match(tree, /to=\{item\.url\}/);
   for (const name of routeFiles) {
-    assert.match(routeTree, new RegExp(`\\./routes/${name.replaceAll(".", "\\\\.")}`));
+    assert.ok(routeTree.includes("./routes/" + name), `${name} must be present in the generated route tree`);
   }
   assert.match(root, /to="\/analysis"/);
 });
