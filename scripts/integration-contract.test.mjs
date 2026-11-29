@@ -93,9 +93,9 @@ test("production auth redirects always use the canonical PlagiShield origin", as
   assert.match(home, /rel: "canonical", href: APP_URLS\.home/);
   assert.match(login, /APP_URLS\.authCallback/);
   assert.match(register, /APP_URLS\.authCallback/);
-  assert.match(register, /APP_URLS\.home/);
+  assert.match(register, /emailRedirectTo: APP_URLS\.authCallback/);
   assert.match(forgot, /APP_URLS\.passwordReset/);
-  assert.match(verify, /APP_URLS\.home/);
+  assert.match(verify, /emailRedirectTo: APP_URLS\.authCallback/);
   for (const source of [login, register, forgot, verify]) {
     assert.doesNotMatch(source, /window\.location\.origin/);
   }
