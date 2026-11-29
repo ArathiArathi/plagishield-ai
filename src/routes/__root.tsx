@@ -49,10 +49,10 @@ function NotFoundComponent() {
           </Link>
         </div>
         <div className="mt-6 border-t border-border pt-4 text-xs text-muted-foreground flex flex-wrap justify-center gap-4">
-          <Link to="/analysis" className="hover:text-foreground hover:underline">
+          <Link to="/analysis" search={{ doc: undefined }} className="hover:text-foreground hover:underline">
             Analysis
           </Link>
-          <Link to="/reports" className="hover:text-foreground hover:underline">
+          <Link to="/reports" search={{ doc: undefined }} className="hover:text-foreground hover:underline">
             Reports
           </Link>
           <Link to="/humanizer" className="hover:text-foreground hover:underline">
