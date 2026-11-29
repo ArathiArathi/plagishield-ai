@@ -265,8 +265,8 @@ function HumanizerPage() {
             <div className="flex items-center gap-2">
               {result && (
                 <>
-                  <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">
-                    {result.estimatedHumanScore}% Human Flow
+                  <Badge variant="outline" className="text-xs">
+                    Edited text — review before use
                   </Badge>
                   <Badge variant="outline">{result.wordCountAfter.toLocaleString()} words</Badge>
                 </>
