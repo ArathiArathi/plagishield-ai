@@ -109,31 +109,7 @@ export const findReferencesFn = createServerFn({ method: "POST" })
   });
 
 const ReportSummarySchema = z.object({
-  documentName: z.string().min(1).max(255),
-  similarity: z.number().min(0).max(100),
-  aiScore: z.number().min(0).max(100),
-  grammarScore: z.number().min(0).max(100),
-  citationScore: z.number().min(0).max(100).nullable().default(null),
-  citationStatus: z.enum(["complete", "partial", "unavailable", "no_references"]).default("no_references"),
-  aiConfidence: z.enum(["low", "medium", "high"]).default("low"),
-  aiReasoning: z.string().max(1500).default(""),
-  matchesCount: z.number().int().min(0).max(10000),
-  matchedSources: z.array(z.object({
-    source: z.string().max(300),
-    url: z.string().max(1000).optional(),
-    overlap: z.number().min(0).max(100),
-    submissionPassage: z.string().max(1000).optional(),
-    sourcePassage: z.string().max(1000).optional(),
-  })).max(12).default([]),
-  grammarIssues: z.array(z.object({
-    type: z.string().max(100),
-    severity: z.string().max(30),
-    passage: z.string().max(500),
-    suggestion: z.string().max(500),
-    message: z.string().max(500).optional(),
-  })).max(20).default([]),
-  citationWarnings: z.array(z.string().max(500)).max(20).default([]),
-  textExcerpt: z.string().max(25000),
+  analysisId: z.string().uuid(),
   model: z.string().max(64).optional(),
 });
 
@@ -145,22 +121,98 @@ export const generateReportSummaryFn = createServerFn({ method: "POST" })
     const rl = checkRateLimit(userId, RATE_LIMITS.GEMINI_AI);
     if (!rl.isAllowed) throw new Error(rl.message ?? "Rate limit exceeded.");
 
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: row, error } = await supabaseAdmin
+      .from("analyses")
+      .select(
+        "id,document_id,similarity_score,ai_score,grammar_score,citation_score,results,documents!inner(owner_id,name,paper_title)",
+      )
+      .eq("id", data.analysisId)
+      .eq("documents.owner_id", userId)
+      .maybeSingle();
+
+    if (error) throw error;
+    if (!row) throw new Error("The requested report was not found in your account.");
+
+    type StoredMatch = {
+      source?: string;
+      url?: string;
+      similarity?: number;
+      snippet?: string;
+      matched_snippet?: string;
+    };
+    type StoredGrammarIssue = {
+      type?: string;
+      severity?: string;
+      text?: string;
+      suggestion?: string;
+      message?: string;
+    };
+    type StoredResults = {
+      document_text?: string;
+      text_excerpt?: string;
+      plagiarism?: { score?: number; matches?: StoredMatch[] };
+      ai_detection?: { score?: number; confidence?: string; reasoning?: string };
+      grammar?: { score?: number; issues?: StoredGrammarIssue[] };
+      citations?: {
+        score?: number | null;
+        status?: string;
+        total?: number;
+        verified?: number;
+        issues?: string[];
+      };
+    };
+    const results = (row.results ?? {}) as StoredResults;
+    const document = row.documents as unknown as {
+      owner_id: string;
+      name: string;
+      paper_title: string | null;
+    };
+    const citationStatus =
+      results.citations?.status === "complete" ||
+      results.citations?.status === "partial" ||
+      results.citations?.status === "unavailable" ||
+      results.citations?.status === "no_references"
+        ? results.citations.status
+        : (results.citations?.total ?? 0) === 0
+          ? "no_references"
+          : "partial";
+    const matches = (results.plagiarism?.matches ?? []).slice(0, 12);
+    const grammarIssues = (results.grammar?.issues ?? []).slice(0, 20);
+    const aiConfidence =
+      results.ai_detection?.confidence === "medium" ? "medium" : "low";
+
     const { generateReportSummary } = await import("@/lib/gemini.server");
     return generateReportSummary(
       {
-        documentName: data.documentName,
-        similarity: data.similarity,
-        aiScore: data.aiScore,
-        grammarScore: data.grammarScore,
-        citationScore: data.citationScore,
-        citationStatus: data.citationStatus,
-        aiConfidence: data.aiConfidence,
-        aiReasoning: data.aiReasoning,
-        matchesCount: data.matchesCount,
-        matchedSources: data.matchedSources,
-        grammarIssues: data.grammarIssues,
-        citationWarnings: data.citationWarnings,
-        textExcerpt: data.textExcerpt,
+        documentName: document.paper_title || document.name,
+        similarity: Number(row.similarity_score ?? results.plagiarism?.score ?? 0),
+        aiScore: Number(row.ai_score ?? results.ai_detection?.score ?? 0),
+        grammarScore: Number(row.grammar_score ?? results.grammar?.score ?? 0),
+        citationScore:
+          citationStatus === "complete" && row.citation_score !== null
+            ? Number(row.citation_score ?? results.citations?.score ?? 0)
+            : null,
+        citationStatus,
+        aiConfidence,
+        aiReasoning: String(results.ai_detection?.reasoning ?? ""),
+        matchesCount: matches.length,
+        matchedSources: matches.map((match) => ({
+          source: String(match.source ?? "Unknown source"),
+          url: match.url,
+          overlap: Number(match.similarity ?? 0),
+          submissionPassage: match.snippet,
+          sourcePassage: match.matched_snippet,
+        })),
+        grammarIssues: grammarIssues.map((issue) => ({
+          type: String(issue.type ?? "Language"),
+          severity: String(issue.severity ?? "medium"),
+          passage: String(issue.text ?? ""),
+          suggestion: String(issue.suggestion ?? ""),
+          message: String(issue.message ?? ""),
+        })),
+        citationWarnings: (results.citations?.issues ?? []).slice(0, 20),
+        textExcerpt: String(results.document_text ?? results.text_excerpt ?? "").slice(0, 3500),
       },
       { model: data.model },
     );
