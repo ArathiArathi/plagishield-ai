@@ -216,28 +216,44 @@ function DocumentsPage() {
         setUpgradeOpen(true);
         return;
       }
+
+      let documentId = existingDocId;
+      let version = 1;
+      let storagePath: string | null = null;
+      let versionId: string | null = null;
+      let createdDocument = false;
+      let committed = false;
+      let originalDocument: {
+        latest_version: number;
+        size_bytes: number;
+        status: string;
+        doc_type: string | null;
+        author_name: string | null;
+        paper_title: string | null;
+      } | null = null;
+
       setUploadProgress(5);
       try {
-        let documentId = existingDocId;
-        let version = 1;
-
         if (documentId) {
-          const { data: doc } = await supabase
+          const { data: doc, error: docError } = await supabase
             .from("documents")
-            .select("latest_version")
+            .select("latest_version,size_bytes,status,doc_type,author_name,paper_title")
             .eq("id", documentId)
             .single();
-          version = (doc?.latest_version ?? 0) + 1;
-          await supabase
-            .from("documents")
-            .update({
-              doc_type: info.docType,
-              author_name: info.authorName || null,
-              paper_title: info.paperTitle || null,
-            })
-            .eq("id", documentId);
+          if (docError) throw docError;
+          if (!doc) throw new Error("The document to update could not be found.");
+
+          originalDocument = {
+            latest_version: doc.latest_version,
+            size_bytes: doc.size_bytes,
+            status: doc.status,
+            doc_type: doc.doc_type,
+            author_name: doc.author_name,
+            paper_title: doc.paper_title,
+          };
+          version = Number(doc.latest_version ?? 0) + 1;
         } else {
-          const { data: inserted, error: insErr } = await supabase
+          const { data: inserted, error: insertError } = await supabase
             .from("documents")
             .insert({
               owner_id: user.id,
@@ -250,63 +266,68 @@ function DocumentsPage() {
               author_name: info.authorName || null,
               paper_title: info.paperTitle || null,
             })
-            .select()
+            .select("id")
             .single();
-          if (insErr) throw insErr;
+          if (insertError) throw insertError;
+          if (!inserted?.id) throw new Error("The document record could not be created.");
           documentId = inserted.id;
+          createdDocument = true;
         }
-        setUploadProgress(25);
 
+        setUploadProgress(20);
         const safeName = file.name.replace(/[^A-Za-z0-9._-]+/g, "_").slice(-80) || "upload";
-        const storagePath = `${user.id}/${documentId}/v${version}-${Date.now()}-${safeName}`;
+        storagePath = `${user.id}/${documentId}/v${version}-${Date.now()}-${safeName}`;
 
-        const { error: upErr } = await supabase.storage
+        const { error: uploadError } = await supabase.storage
           .from("documents")
           .upload(storagePath, file, { upsert: false });
-        if (upErr) throw upErr;
-        setUploadProgress(55);
+        if (uploadError) throw uploadError;
+        setUploadProgress(50);
 
-        const { data: ver, error: vErr } = await supabase
+        const { data: versionRow, error: versionError } = await supabase
           .from("document_versions")
           .insert({
-            document_id: documentId!,
+            document_id: documentId,
             version,
             storage_path: storagePath,
             size_bytes: file.size,
             uploaded_by: user.id,
           })
-          .select()
+          .select("id")
           .single();
-        if (vErr) throw vErr;
+        if (versionError) throw versionError;
+        if (!versionRow?.id) throw new Error("The uploaded file version could not be recorded.");
+        versionId = versionRow.id;
+        setUploadProgress(70);
 
-        await supabase
+        const { error: documentUpdateError } = await supabase
           .from("documents")
           .update({
             latest_version: version,
             size_bytes: file.size,
             status: "queued",
+            doc_type: info.docType,
+            author_name: info.authorName || null,
+            paper_title: info.paperTitle || null,
           })
-          .eq("id", documentId!);
-        setUploadProgress(70);
+          .eq("id", documentId);
+        if (documentUpdateError) throw documentUpdateError;
 
-        const { error: aErr } = await supabase
-          .from("analyses")
-          .insert({
-            document_id: documentId!,
-            version_id: ver.id,
-            status: "pending",
-          })
-          .select()
-          .single();
-        if (aErr) throw aErr;
+        const { error: analysisError } = await supabase.from("analyses").insert({
+          document_id: documentId,
+          version_id: versionId,
+          status: "pending",
+        });
+        if (analysisError) throw analysisError;
+
+        // From here the document version and its pending analysis are committed.
+        committed = true;
         setUploadProgress(90);
-
         toast.success(`Uploaded ${file.name} (v${version}) — queued for analysis`);
-        if (user?.id) {
-          await secureUserCache.invalidateByTag("documents", { userId: user.id });
-          await secureUserCache.invalidateByTag("analyses", { userId: user.id });
-          await secureUserCache.invalidateByTag("workspace", { userId: user.id });
-        }
+
+        await secureUserCache.invalidateByTag("documents", { userId: user.id });
+        await secureUserCache.invalidateByTag("analyses", { userId: user.id });
+        await secureUserCache.invalidateByTag("workspace", { userId: user.id });
         refresh();
         qc.invalidateQueries({ queryKey: ["documents"] });
         qc.invalidateQueries({ queryKey: ["analyses-latest"] });
@@ -314,10 +335,63 @@ function DocumentsPage() {
         setUploadProgress(100);
         setTimeout(() => setUploadProgress(null), 600);
         void drainQueue();
-      } catch (e: unknown) {
-        const msg = e instanceof Error ? e.message : "Upload failed";
-        toast.error(msg);
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : "Upload failed";
+
+        // Best-effort rollback keeps failed uploads from becoming visible ghost documents.
+        // Each cleanup step is isolated so one cleanup failure does not block the others.
+        if (!committed) {
+          if (storagePath) {
+            try {
+              const { error: cleanupError } = await supabase.storage
+                .from("documents")
+                .remove([storagePath]);
+              if (cleanupError) throw cleanupError;
+            } catch (cleanupError) {
+              console.error("[Upload rollback] Could not remove uploaded object:", cleanupError);
+            }
+          }
+
+          if (versionId) {
+            try {
+              const { error: cleanupError } = await supabase
+                .from("document_versions")
+                .delete()
+                .eq("id", versionId);
+              if (cleanupError) throw cleanupError;
+            } catch (cleanupError) {
+              console.error("[Upload rollback] Could not remove version row:", cleanupError);
+            }
+          }
+
+          if (createdDocument && documentId) {
+            try {
+              const { error: cleanupError } = await supabase
+                .from("documents")
+                .delete()
+                .eq("id", documentId)
+                .eq("owner_id", user.id);
+              if (cleanupError) throw cleanupError;
+            } catch (cleanupError) {
+              console.error("[Upload rollback] Could not remove new document row:", cleanupError);
+            }
+          } else if (documentId && originalDocument) {
+            try {
+              const { error: cleanupError } = await supabase
+                .from("documents")
+                .update(originalDocument)
+                .eq("id", documentId)
+                .eq("owner_id", user.id);
+              if (cleanupError) throw cleanupError;
+            } catch (cleanupError) {
+              console.error("[Upload rollback] Could not restore document metadata:", cleanupError);
+            }
+          }
+        }
+
+        toast.error(message);
         setUploadProgress(null);
+        refresh();
       }
     },
     [user, refresh, drainQueue, qc, isLimitReached, plan.name, docLimit],
@@ -341,55 +415,61 @@ function DocumentsPage() {
 
   const reanalyze = useCallback(
     async (doc: DocRow) => {
-      const { data: ver } = await supabase
-        .from("document_versions")
-        .select("id,storage_path")
-        .eq("document_id", doc.id)
-        .order("version", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (!ver) {
-        toast.error("No stored version found for this document");
-        return;
-      }
-
-      const { data: existing } = await supabase
-        .from("analyses")
-        .select("id")
-        .eq("document_id", doc.id)
-        .eq("version_id", ver.id)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      toast.info(`Re-analyzing ${doc.name}…`);
       try {
+        const { data: version, error: versionError } = await supabase
+          .from("document_versions")
+          .select("id")
+          .eq("document_id", doc.id)
+          .order("version", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (versionError) throw versionError;
+        if (!version) {
+          toast.error("No stored version found for this document");
+          return;
+        }
+
+        const { data: existing, error: analysisLookupError } = await supabase
+          .from("analyses")
+          .select("id")
+          .eq("document_id", doc.id)
+          .eq("version_id", version.id)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (analysisLookupError) throw analysisLookupError;
+
+        toast.info(`Re-analyzing ${doc.name}…`);
         if (user?.id) {
           await secureUserCache.invalidateByTag("analyses", { userId: user.id });
           await secureUserCache.invalidateByTag("workspace", { userId: user.id });
         }
+
         if (existing) {
           const res = (await runAnalysisFn({
             data: {
               analysisId: existing.id,
               documentId: doc.id,
-              versionId: ver.id,
-              storagePath: ver.storage_path,
+              versionId: version.id,
             },
           })) as { ok: boolean; error?: string };
           if (!res.ok) toast.error(`Analysis failed: ${res.error}`);
           else toast.success("Analysis complete");
-          refresh();
         } else {
-          await supabase
-            .from("analyses")
-            .insert({ document_id: doc.id, version_id: ver.id, status: "pending" });
+          const { error: insertError } = await supabase.from("analyses").insert({
+            document_id: doc.id,
+            version_id: version.id,
+            status: "pending",
+          });
+          if (insertError) throw insertError;
           await drainQueue();
         }
+
         qc.invalidateQueries({ queryKey: ["analyses-latest"] });
         qc.invalidateQueries({ queryKey: ["workspace-data"] });
-      } catch (e: unknown) {
-        toast.error(e instanceof Error ? e.message : "Analysis failed");
+        refresh();
+      } catch (error: unknown) {
+        toast.error(error instanceof Error ? error.message : "Analysis failed");
         refresh();
       }
     },
