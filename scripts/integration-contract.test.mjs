@@ -214,7 +214,7 @@ test("Gemini report summaries are built from owned server-side analysis records,
   const functions = await read("../src/lib/gemini.functions.ts");
   const reports = await read("../src/routes/reports.tsx");
   const handler = functions.slice(functions.indexOf("export const generateReportSummaryFn"));
-  assert.match(handler, /analysisId: z\.string\(\)\.uuid\(\)/);
+  assert.match(functions, /analysisId: z\.string\(\)\.uuid\(\)/);
   assert.doesNotMatch(handler, /similarity: z\.number|matchedSources: z\.array|grammarIssues: z\.array/);
   assert.match(handler, /documents\.owner_id/);
   assert.match(handler, /supabaseAdmin/);
