@@ -257,7 +257,7 @@ function AnalysisPage() {
       if (!res.ok) throw new Error(res.error ?? "Analysis failed");
       toast.success(
         res.queued
-          ? "Analysis queued. The scheduled worker will process it, normally within one minute."
+          ? "Analysis queued. The background worker will continue it automatically."
           : "Analysis is already running.",
       );
     } catch (e) {
@@ -489,7 +489,7 @@ function AnalysisPage() {
                   {status === "processing"
                     ? "Searching connected public indexes. Results depend on the records returned."
                     : status === "pending"
-                    ? "Queued for the scheduled worker, normally within one minute. Progress will update automatically while this page remains open."
+                    ? "Queued for the background worker. It will continue automatically and will update when it starts."
                       : status === "failed"
                         ? (analysis?.error ?? "An unexpected error occurred during processing.")
                         : "Click 'Run Analysis' to process this document."}
