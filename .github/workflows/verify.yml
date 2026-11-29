@@ -41,5 +41,11 @@ jobs:
       - name: Test similarity matching and exclusions
         run: npm run test:matcher
 
+      - name: Verify application integration contracts
+        run: npm run test:integrations
+
+      - name: Type-check application
+        run: npm run typecheck
+
       - name: Build production application
         run: npm run build
