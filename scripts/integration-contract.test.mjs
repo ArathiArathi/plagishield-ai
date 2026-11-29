@@ -114,3 +114,41 @@ test("Vercel builds explicitly select the Nitro Vercel runtime preset", async ()
   const vite = await read("../vite.config.ts");
   assert.match(vite, /preset: process\.env\.VERCEL \? "vercel" : undefined/);
 });
+
+
+test("Google Drive import cannot fabricate content or report a local placeholder as a successful import", async () => {
+  const documents = await read("../src/routes/documents.tsx");
+  assert.doesNotMatch(documents, /mockContent|handleImportDriveFile|Research_Ethics_Paper_2026/);
+  assert.match(documents, /Google Drive unavailable/);
+  assert.match(documents, /disabled[\s\S]*?Google Drive OAuth and API integration are not configured yet/);
+});
+
+test("external integrations cannot be marked connected by storing profile details locally", async () => {
+  const settings = await read("../src/routes/settings.tsx");
+  assert.doesNotMatch(settings, /setIntegrations|plagishield_integrations_.*setItem|Sync complete: Google Drive|OneDrive folder refreshed|Moodle successfully connected/);
+  assert.match(settings, /Not configured/);
+  assert.match(settings, /Integration unavailable/);
+  assert.doesNotMatch(settings, /Authorize & Connect|Connect OneDrive|Save Connector/);
+});
+
+test("email notifications are not presented as enabled before a delivery provider exists", async () => {
+  const settings = await read("../src/routes/settings.tsx");
+  const notifications = settings.slice(
+    settings.indexOf('<TabsContent value="notifications"'),
+    settings.indexOf('</TabsContent>', settings.indexOf('<TabsContent value="notifications"')),
+  );
+  assert.match(notifications, /Email delivery is not connected yet/);
+  assert.match(notifications, /Not configured/);
+  assert.doesNotMatch(notifications, /<Switch/);
+});
+
+test("security settings do not claim Google OAuth or two-factor authentication is enabled by a UI toggle", async () => {
+  const settings = await read("../src/routes/settings.tsx");
+  const security = settings.slice(
+    settings.indexOf('<TabsContent value="security"'),
+    settings.indexOf('</TabsContent>', settings.indexOf('<TabsContent value="security"')),
+  );
+  assert.match(security, /Verify setup/);
+  assert.match(security, /Not configured/);
+  assert.match(security, /getSession\(\)/);
+});
