@@ -1,9 +1,11 @@
 /* eslint-disable no-control-regex */
+import { extractText as extractPdfWithUnpdf } from "unpdf";
+
 /**
  * Server-only plain-text extraction for uploaded documents.
  * Supports TXT/MD/CSV directly, DOCX (zip + deflate-raw) and PDF
- * (FlateDecode streams + text-showing operators) using Web Streams only,
- * so it runs inside the edge/worker runtime with no native dependencies.
+ * (PDF.js / unpdf with full ToUnicode CMap support, plus fallback
+ * FlateDecode streams + text-showing operators) using Web Streams.
  */
 
 async function inflate(
@@ -319,6 +321,14 @@ async function extractPdf(bytes: Uint8Array): Promise<string> {
     .trim();
 }
 
+function isCorruptedCidText(text: string): boolean {
+  if (!text || text.length < 15) return false;
+  // Detect if text is contaminated with raw unmapped CID glyphs (e.g. Ļñ, ĉÑ, ĉé, ĉË, ĉÕ)
+  const cidMatches = text.match(/\b[ĉĻ][\p{L}\p{N}]\b/gu) ?? [];
+  const words = text.match(/[\p{L}\p{N}]+/gu) ?? [];
+  return words.length >= 3 && cidMatches.length / words.length > 0.15;
+}
+
 /* ---------------------------------------------------------------- public */
 
 export async function extractText(
@@ -336,9 +346,27 @@ export async function extractText(
     rawText = await extractDocx(bytes);
     if (rawText.length > 20) method = "docx-xml";
   }
+
   if (!rawText && isPdf) {
-    rawText = await extractPdf(bytes);
-    if (rawText.length > 20) method = "pdf-content-stream";
+    // 1. Try unpdf (PDF.js with full ToUnicode CMap support for CID/subset fonts)
+    try {
+      const pdfRes = await extractPdfWithUnpdf(bytes, { mergePages: true });
+      if (pdfRes?.text && pdfRes.text.trim().length > 15 && !isCorruptedCidText(pdfRes.text)) {
+        rawText = pdfRes.text;
+        method = "pdfjs-unpdf";
+      }
+    } catch (e) {
+      console.warn("unpdf extraction failed, using stream fallback:", e);
+    }
+
+    // 2. Fallback to native Web Streams extractor
+    if (!rawText || rawText.trim().length < 15 || isCorruptedCidText(rawText)) {
+      const streamText = await extractPdf(bytes);
+      if (streamText.length > 20 && !isCorruptedCidText(streamText)) {
+        rawText = streamText;
+        method = "pdf-content-stream";
+      }
+    }
   }
 
   // Only decode raw binary as UTF-8 for plaintext files — NEVER decode raw PDF byte streams as English text

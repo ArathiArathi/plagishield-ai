@@ -162,6 +162,11 @@ function ReportsPage() {
     ...(results.grammar?.highlights ?? []),
   ];
 
+  const reportTextSample = results.document_text || results.text_excerpt || "";
+  const hasCorruptedCid =
+    reportTextSample.length >= 15 &&
+    (reportTextSample.match(/\b[ĉĻ][\p{L}\p{N}]\b/gu) ?? []).length >= 2;
+
   const reportInput: ReportInput = {
     documentName: selected.name,
     fileType: selected.file_type,
@@ -401,6 +406,20 @@ function ReportsPage() {
               <p className="mb-3 rounded-md border border-warning/30 bg-warning/5 p-3 text-xs leading-5 text-muted-foreground">
                 This saved analysis contains only a stored excerpt. Re-run the analysis to include
                 the complete extracted paper in the report.
+              </p>
+            )}
+            {hasCorruptedCid && (
+              <p className="mb-3 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-5 text-amber-700 dark:text-amber-300">
+                This document contains custom font glyph encodings from a previous run. Visit the{" "}
+                <Link
+                  to="/analysis"
+                  search={{ doc: selected.id }}
+                  className="underline font-semibold"
+                >
+                  Analysis workspace
+                </Link>{" "}
+                and click <strong>Re-run analysis</strong> to generate clean decoded text, source
+                matching, and in-text highlights.
               </p>
             )}
             <HighlightedDocument
