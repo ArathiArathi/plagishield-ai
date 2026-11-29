@@ -13,6 +13,7 @@ create table if not exists public.analysis_feedback (
     outcome in ('accurate', 'false_positive', 'missed_issue', 'uncertain')
   ),
   allow_training boolean not null default false,
+  review_status text not null default 'pending' check (review_status in ('pending', 'approved', 'rejected')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint analysis_feedback_one_per_module unique (analysis_id, user_id, module)
@@ -20,7 +21,7 @@ create table if not exists public.analysis_feedback (
 
 create index if not exists analysis_feedback_training_idx
   on public.analysis_feedback (allow_training, module, outcome)
-  where allow_training = true;
+  where allow_training = true and review_status = 'approved';
 
 create index if not exists analysis_feedback_user_idx
   on public.analysis_feedback (user_id, created_at desc);
