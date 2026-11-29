@@ -325,9 +325,14 @@ function DocumentsPage() {
         setUploadProgress(90);
         toast.success(`Uploaded ${file.name} (v${version}) — queued for analysis`);
 
-        await secureUserCache.invalidateByTag("documents", { userId: user.id });
-        await secureUserCache.invalidateByTag("analyses", { userId: user.id });
-        await secureUserCache.invalidateByTag("workspace", { userId: user.id });
+        try {
+          await secureUserCache.invalidateByTag("documents", { userId: user.id });
+          await secureUserCache.invalidateByTag("analyses", { userId: user.id });
+          await secureUserCache.invalidateByTag("workspace", { userId: user.id });
+        } catch (cacheError) {
+          // The upload is already committed; a cache failure must not report it as a failed upload.
+          console.warn("[Upload] Could not invalidate cached workspace data:", cacheError);
+        }
         refresh();
         qc.invalidateQueries({ queryKey: ["documents"] });
         qc.invalidateQueries({ queryKey: ["analyses-latest"] });
