@@ -173,14 +173,17 @@ function RootComponent() {
   const pathname = useRouterState({ select: (r) => r.location.pathname });
   const { isAuthenticated, loading } = useAuth();
 
-  const isPublicRoute =
-    pathname === "/" ||
-    pathname.startsWith("/login") ||
-    pathname.startsWith("/register") ||
-    pathname.startsWith("/forgot-password") ||
-    pathname.startsWith("/reset-password") ||
-    pathname.startsWith("/verify-email") ||
-    pathname.startsWith("/auth");
+  // All non-auth application pages share the authenticated shell. The public
+  // allow-list stays explicit so future routes do not accidentally bypass auth.
+  const isPublicRoute = [
+    "/",
+    "/login",
+    "/register",
+    "/forgot-password",
+    "/reset-password",
+    "/verify-email",
+  ].some((route) => pathname === route || pathname.startsWith(`${route}/`)) ||
+    pathname.startsWith("/auth/");
 
   useEffect(() => {
     const onPreloadError = () => {
