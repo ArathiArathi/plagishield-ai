@@ -54,7 +54,7 @@ function HumanizerPage() {
   const { data } = useWorkspaceData();
   const documents = useMemo(() => data?.documents ?? [], [data?.documents]);
   const analyses = useMemo(() => data?.analyses ?? [], [data?.analyses]);
-  const { settings, geminiRequestOpts } = useGeminiSettings();
+  const { settings, geminiRequestOpts, isLoading: geminiStatusLoading } = useGeminiSettings();
   const runHumanize = useServerFn(humanizeTextFn);
 
   const [selectedDocId, setSelectedDocId] = useState<string>(search.doc ?? "");
@@ -86,7 +86,7 @@ function HumanizerPage() {
 
   const handleHumanize = async () => {
     if (!settings.enabled) {
-      toast.error("Gemini AI is disabled in Settings > Gemini AI.");
+      toast.error("Gemini AI is not configured on this deployment. Ask the administrator to set GEMINI_API_KEY.");
       return;
     }
     if (inputText.trim().length < 15) {
@@ -140,10 +140,21 @@ function HumanizerPage() {
         actions={
           <Badge variant="outline" className="gap-1.5 px-2.5 py-1 text-xs">
             <Sparkles className="h-3.5 w-3.5 text-primary" />
-            Powered by Gemini AI
+            {geminiStatusLoading ? "Checking Gemini AI…" : settings.enabled ? "Gemini AI available" : "Gemini AI not configured"}
           </Badge>
         }
       />
+
+
+      {!geminiStatusLoading && !settings.enabled && (
+        <Card className="border-warning/30 bg-warning/5 p-3">
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Gemini AI is not configured on this deployment. An administrator must set the server-side
+            <code className="mx-1 rounded bg-muted px-1 py-0.5">GEMINI_API_KEY</code>
+            environment variable before this tool can run.
+          </p>
+        </Card>
+      )}
 
       {/* Controls Bar */}
       <Card className="p-4">
@@ -207,7 +218,7 @@ function HumanizerPage() {
             />
           </div>
 
-          <Button onClick={handleHumanize} disabled={loading} className="w-full">
+          <Button onClick={handleHumanize} disabled={loading || geminiStatusLoading || !settings.enabled} className="w-full">
             {loading ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
