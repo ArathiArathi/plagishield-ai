@@ -40,6 +40,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Progress } from "@/components/ui/progress";
 import { useWorkspaceData } from "@/hooks/use-workspace-data";
 import { secureUserCache } from "@/lib/cache/secure-cache";
+import { ANALYSIS_QUEUE_ENABLED } from "@/lib/analysis-queue";
 import { runAnalysis } from "@/lib/analysis.functions";
 import { HighlightedDocument } from "@/components/analysis/HighlightedDocument";
 import { CompositionChart } from "@/components/analysis/CompositionChart";
@@ -213,6 +214,10 @@ function AnalysisPage() {
   };
 
   const handleRerun = async () => {
+    if (!ANALYSIS_QUEUE_ENABLED) {
+      toast.info("Analysis is temporarily paused.");
+      return;
+    }
     if (!selectedDoc) return;
     setRerunning(true);
     try {
@@ -344,7 +349,12 @@ function AnalysisPage() {
     results.citations?.status === "complete"
       ? resolvePercentScore(analysis?.citation_score ?? results.citations.score)
       : null;
-  const status = rerunning ? "processing" : (analysis?.status ?? "pending");
+  const status =
+    rerunning
+      ? "processing"
+      : !ANALYSIS_QUEUE_ENABLED && (!analysis || analysis.status === "pending")
+        ? "paused"
+        : (analysis?.status ?? "pending");
   const isProcessing = rerunning || status === "processing";
 
   const matches = results.plagiarism?.matches ?? [];
@@ -410,12 +420,18 @@ function AnalysisPage() {
               />
               Ignore references &amp; bibliography
             </label>
-            <Button size="sm" onClick={handleRerun} disabled={isProcessing}>
+            <Button
+              size="sm"
+              onClick={handleRerun}
+              disabled={isProcessing || !ANALYSIS_QUEUE_ENABLED}
+            >
               {isProcessing ? (
                 <>
                   <Loader2 className="mr-1.5 h-4 w-4 animate-spin motion-reduce:animate-none" />
                   Analyzing…
                 </>
+              ) : !ANALYSIS_QUEUE_ENABLED ? (
+                "Analysis paused"
               ) : analysis ? (
                 "Re-analyze"
               ) : (
@@ -452,6 +468,10 @@ function AnalysisPage() {
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-warning/10 text-warning">
                   <Loader2 className="h-5 w-5 animate-pulse text-warning motion-reduce:animate-none" />
                 </div>
+              ) : status === "paused" ? (
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                  <Activity className="h-5 w-5" />
+                </div>
               ) : (
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive">
                   <AlertTriangle className="h-5 w-5 text-destructive" />
@@ -472,6 +492,8 @@ function AnalysisPage() {
                               : "Checking document text and retrieved source records…"
                       : status === "pending"
                         ? "Document queued for analysis"
+                        : status === "paused"
+                          ? "Analysis paused"
                         : status === "failed"
                           ? "Analysis encountered an error"
                           : "Ready to analyze"}
@@ -490,6 +512,8 @@ function AnalysisPage() {
                     ? "Searching connected public indexes. Results depend on the records returned."
                     : status === "pending"
                     ? "Queued for the background worker. It will continue automatically and will update when it starts."
+                      : status === "paused"
+                        ? "Analysis is paused. Existing queued jobs are saved and will resume when analysis is reactivated."
                       : status === "failed"
                         ? (analysis?.error ?? "An unexpected error occurred during processing.")
                         : "Click 'Run Analysis' to process this document."}
@@ -497,7 +521,7 @@ function AnalysisPage() {
               </div>
             </div>
             {status === "failed" && (
-              <Button size="sm" onClick={handleRerun}>
+              <Button size="sm" onClick={handleRerun} disabled={!ANALYSIS_QUEUE_ENABLED}>
                 Retry Analysis
               </Button>
             )}
@@ -597,7 +621,7 @@ function AnalysisPage() {
                     : "Re-run it to use updated source retrieval, citation exclusions, full-text storage and annotated PDF output."}
                 </p>
               </div>
-              <Button size="sm" onClick={handleRerun}>
+              <Button size="sm" onClick={handleRerun} disabled={!ANALYSIS_QUEUE_ENABLED}>
                 Re-run analysis
               </Button>
             </Card>
@@ -1007,6 +1031,8 @@ function AnalysisPage() {
                 >
                   {status === "processing"
                     ? "Live Analysis Running"
+                    : status === "paused"
+                      ? "Paused"
                     : status === "pending"
                       ? "Queued"
                       : "Processing"}

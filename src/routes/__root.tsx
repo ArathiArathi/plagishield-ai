@@ -19,6 +19,7 @@ import { AppSidebar } from "@/components/layout/AppSidebar";
 import { AppTopbar } from "@/components/layout/AppTopbar";
 import { Toaster } from "@/components/ui/sonner";
 import { useAuth } from "@/hooks/use-auth";
+import { WorkspaceRealtimeSync } from "@/hooks/use-workspace-data";
 import { supabase } from "@/integrations/supabase/client";
 
 function NotFoundComponent() {
@@ -224,17 +225,20 @@ function RootComponent() {
       ) : !isAuthenticated ? (
         <Navigate to="/" />
       ) : (
-        <SidebarProvider>
-          <div className="flex min-h-screen w-full bg-background">
-            <AppSidebar />
-            <div className="flex flex-1 flex-col min-w-0">
-              <AppTopbar />
-              <main className="flex-1 p-4 md:p-6 lg:p-8">
-                <Outlet />
-              </main>
+        <>
+          <WorkspaceRealtimeSync />
+          <SidebarProvider>
+            <div className="flex min-h-screen w-full bg-background">
+              <AppSidebar />
+              <div className="flex flex-1 flex-col min-w-0">
+                <AppTopbar />
+                <main className="flex-1 p-4 md:p-6 lg:p-8">
+                  <Outlet />
+                </main>
+              </div>
             </div>
-          </div>
-        </SidebarProvider>
+          </SidebarProvider>
+        </>
       )}
       <Toaster />
     </QueryClientProvider>

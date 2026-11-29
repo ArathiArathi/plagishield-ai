@@ -54,6 +54,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { runAnalysis } from "@/lib/analysis.functions";
+import { ANALYSIS_QUEUE_ENABLED } from "@/lib/analysis-queue";
 import { secureUserCache } from "@/lib/cache/secure-cache";
 
 import { cn } from "@/lib/utils";
@@ -68,6 +69,8 @@ const statusStyles: Record<string, string> = {
   analyzed: "bg-success/15 text-success border-success/30",
   processing: "bg-info/15 text-info border-info/30",
   queued: "bg-muted text-muted-foreground border-border",
+  paused: "bg-muted text-muted-foreground border-border",
+  uploaded: "bg-muted text-muted-foreground border-border",
   failed: "bg-destructive/15 text-destructive border-destructive/30",
 };
 
@@ -139,7 +142,11 @@ function DocumentsPage() {
     enabled: !!user,
     refetchInterval: (query) => {
       const items = query.state.data as DocRow[] | undefined;
-      return items?.some((d) => d.status === "processing" || d.status === "queued") ? 1500 : false;
+      return items?.some(
+        (d) => d.status === "processing" || (ANALYSIS_QUEUE_ENABLED && d.status === "queued"),
+      )
+        ? 1500
+        : false;
     },
     queryFn: async () => {
       return secureUserCache.getOrFetch<DocRow[]>(
@@ -163,7 +170,9 @@ function DocumentsPage() {
     refetchInterval: (query) => {
       const map = query.state.data as Map<string, AnalysisRow> | undefined;
       if (!map) return false;
-      return [...map.values()].some((a) => a.status === "processing" || a.status === "pending")
+      return [...map.values()].some(
+        (a) => a.status === "processing" || (ANALYSIS_QUEUE_ENABLED && a.status === "pending"),
+      )
         ? 1500
         : false;
     },
@@ -264,7 +273,7 @@ function DocumentsPage() {
               file_type: file.name.split(".").pop()?.toUpperCase() ?? "FILE",
               size_bytes: file.size,
               latest_version: 1,
-              status: "queued",
+              status: ANALYSIS_QUEUE_ENABLED ? "queued" : "uploaded",
               doc_type: info.docType,
               author_name: info.authorName || null,
               paper_title: info.paperTitle || null,
@@ -308,7 +317,7 @@ function DocumentsPage() {
           .update({
             latest_version: version,
             size_bytes: file.size,
-            status: "queued",
+            status: ANALYSIS_QUEUE_ENABLED ? "queued" : "uploaded",
             doc_type: info.docType,
             author_name: info.authorName || null,
             paper_title: info.paperTitle || null,
@@ -316,17 +325,23 @@ function DocumentsPage() {
           .eq("id", documentId);
         if (documentUpdateError) throw documentUpdateError;
 
-        const { error: analysisError } = await supabase.from("analyses").insert({
-          document_id: documentId,
-          version_id: versionId,
-          status: "pending",
-        });
-        if (analysisError) throw analysisError;
+        if (ANALYSIS_QUEUE_ENABLED) {
+          const { error: analysisError } = await supabase.from("analyses").insert({
+            document_id: documentId,
+            version_id: versionId,
+            status: "pending",
+          });
+          if (analysisError) throw analysisError;
+        }
 
         // From here the document version and its pending analysis are committed.
         committed = true;
         setUploadProgress(90);
-        toast.success(`Uploaded ${file.name} (v${version}) — queued for analysis`);
+        toast.success(
+          ANALYSIS_QUEUE_ENABLED
+            ? `Uploaded ${file.name} (v${version}) — queued for analysis`
+            : `Uploaded ${file.name} (v${version}) — analysis is paused`,
+        );
 
         try {
           await secureUserCache.invalidateByTag("documents", { userId: user.id });
@@ -422,6 +437,11 @@ function DocumentsPage() {
 
   const reanalyze = useCallback(
     async (doc: DocRow) => {
+      if (!ANALYSIS_QUEUE_ENABLED) {
+        toast.info("Analysis is temporarily paused.");
+        return;
+      }
+
       try {
         const { data: version, error: versionError } = await supabase
           .from("document_versions")
@@ -717,6 +737,10 @@ function DocumentsPage() {
               )}
               {filtered.map((doc) => {
                 const a = analysesQ.data?.get(doc.id);
+                const displayStatus =
+                  !ANALYSIS_QUEUE_ENABLED && (a?.status === "pending" || doc.status === "queued")
+                    ? "paused"
+                    : doc.status;
                 return (
                   <TableRow key={doc.id} className="group">
                     <TableCell>
@@ -745,10 +769,10 @@ function DocumentsPage() {
                         variant="outline"
                         className={cn(
                           "capitalize",
-                          statusStyles[doc.status] ?? statusStyles.queued,
+                          statusStyles[displayStatus] ?? statusStyles.queued,
                         )}
                       >
-                        {doc.status}
+                        {displayStatus}
                       </Badge>
                     </TableCell>
                     <TableCell>
@@ -816,7 +840,10 @@ function DocumentsPage() {
                               <Upload className="mr-2 h-4 w-4" />
                               Upload new version
                             </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => reanalyze(doc)}>
+                            <DropdownMenuItem
+                              onClick={() => reanalyze(doc)}
+                              disabled={!ANALYSIS_QUEUE_ENABLED}
+                            >
                               <ScanSearch className="mr-2 h-4 w-4" />
                               Re-analyze
                             </DropdownMenuItem>

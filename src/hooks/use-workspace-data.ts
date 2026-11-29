@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { secureUserCache } from "@/lib/cache/secure-cache";
+import { ANALYSIS_QUEUE_ENABLED } from "@/lib/analysis-queue";
 import { useAuth } from "@/hooks/use-auth";
 
 export type AnalysisRow = {
@@ -60,7 +61,8 @@ function attachRealtimeListener(queryClient: ReturnType<typeof useQueryClient>) 
         });
       })
       .subscribe((status, error) => {
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        if (status === "CHANNEL_ERROR" && error?.message === "socket closed: 1000") return;
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
           console.warn("[Realtime] Workspace sync subscription is unavailable.", {
             status,
             error: error?.message,
@@ -80,14 +82,16 @@ function attachRealtimeListener(queryClient: ReturnType<typeof useQueryClient>) 
   };
 }
 
-export function useWorkspaceData() {
+export function WorkspaceRealtimeSync() {
   const queryClient = useQueryClient();
-  const { user } = useAuth();
 
-  // Real-time Supabase subscription with safe ref-counted channel management
-  useEffect(() => {
-    return attachRealtimeListener(queryClient);
-  }, [queryClient]);
+  useEffect(() => attachRealtimeListener(queryClient), [queryClient]);
+
+  return null;
+}
+
+export function useWorkspaceData() {
+  const { user } = useAuth();
 
   return useQuery({
     queryKey: ["workspace-data", user?.id],
@@ -98,8 +102,12 @@ export function useWorkspaceData() {
       const analyses = (query.state.data as any)?.analyses ?? [];
       const documents = (query.state.data as any)?.documents ?? [];
       const hasActive =
-        analyses.some((a: any) => a.status === "processing" || a.status === "pending") ||
-        documents.some((d: any) => d.status === "processing" || d.status === "queued");
+        analyses.some(
+          (a: any) => a.status === "processing" || (ANALYSIS_QUEUE_ENABLED && a.status === "pending"),
+        ) ||
+        documents.some(
+          (d: any) => d.status === "processing" || (ANALYSIS_QUEUE_ENABLED && d.status === "queued"),
+        );
       return hasActive ? 5000 : 30000;
     },
     queryFn: async () => {

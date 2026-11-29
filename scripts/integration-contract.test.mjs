@@ -77,6 +77,22 @@ test("analysis requests enqueue work and a secured cron worker runs without a br
   assert.match(schedule, /\* \* \* \* \*/);
   assert.match(schedule, /vault\.decrypted_secrets/);
 });
+
+test("analysis queue is paused without deleting existing pending jobs", async () => {
+  const flag = await read("../src/lib/analysis-queue.ts");
+  const functions = await read("../src/lib/analysis.functions.ts");
+  const documents = await read("../src/routes/documents.tsx");
+  const analysis = await read("../src/routes/analysis.tsx");
+
+  assert.match(flag, /ANALYSIS_QUEUE_ENABLED = false/);
+  assert.match(functions, /reason: "paused"/);
+  assert.match(functions, /Analysis is temporarily paused/);
+  assert.match(documents, /if \(ANALYSIS_QUEUE_ENABLED\) \{[\s\S]*from\("analyses"\)\.insert/);
+  assert.match(documents, /analysis is paused/);
+  assert.match(analysis, /Analysis is paused/);
+  assert.match(analysis, /disabled=\{isProcessing \|\| !ANALYSIS_QUEUE_ENABLED\}/);
+});
+
 test("analysis worker commits and fails jobs only while it owns the attempt lease", async () => {
   const source = await read("../src/lib/analysis.functions.ts");
   assert.match(source, /\.eq\("attempt_count", data\.attemptCount\)/);
@@ -103,6 +119,15 @@ test("workspace realtime listener ref-counts mounted query clients", async () =>
   assert.match(source, /new Map<ReturnType<typeof useQueryClient>, number>/);
   assert.match(source, /activeClients\.forEach\(\(_count, qc\)/);
   assert.match(source, /if \(activeClients\.size === 0 && activeChannel\)/);
+});
+
+test("workspace realtime subscription stays mounted across authenticated route changes", async () => {
+  const hook = await read("../src/hooks/use-workspace-data.ts");
+  const root = await read("../src/routes/__root.tsx");
+  assert.match(hook, /export function WorkspaceRealtimeSync\(\)/);
+  assert.match(root, /<WorkspaceRealtimeSync \/>/);
+  assert.match(hook, /error\?\.message === "socket closed: 1000"/);
+  assert.doesNotMatch(hook, /status === "CLOSED"/);
 });
 
 test("deployment configuration no longer opts into the vulnerable TanStack override", async () => {
