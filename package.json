@@ -11,7 +11,9 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "postinstall": "node scripts/patch-tanstack-history.cjs",
-    "test:matcher": "node --experimental-strip-types --test scripts/similarity-matcher.test.mjs"
+    "test:matcher": "node --experimental-strip-types --test scripts/similarity-matcher.test.mjs",
+    "test:integrations": "node --test scripts/integration-contract.test.mjs",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
