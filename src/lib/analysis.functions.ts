@@ -325,13 +325,16 @@ export const processQueue = createServerFn({ method: "POST" })
       };
     }
 
-    // Atomically claim the pending job
+    // Atomically claim this pending item so concurrent queue pollers cannot
+    // start the same document twice. The ownership-scoped query above ensures
+    // that only this user's document can be claimed.
     const { data: claimed, error: claimError } = await supabaseAdmin
       .from("analyses")
       .update({
         status: "processing",
         error: null,
-        results: { stage: "extracting", stage_pct: 15 },
+        results: { stage: "extracting", stage_pct: STAGE_PCT.extracting },
+        updated_at: new Date().toISOString(),
       })
       .eq("id", next.id)
       .eq("status", "pending")
@@ -340,7 +343,8 @@ export const processQueue = createServerFn({ method: "POST" })
     if (claimError) throw claimError;
     if (!claimed) return { started: false as const, reason: "claimed" as const };
 
-    // Execute the analysis pipeline
+    // Execute the pipeline; execute() re-validates the ownership chain before
+    // it downloads the private object and writes results.
     const res = await execute(ctx, {
       analysisId: next.id,
       documentId: next.document_id,

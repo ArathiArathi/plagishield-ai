@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
+import { APP_URLS } from "@/lib/app-url";
 
 export const Route = createFileRoute("/forgot-password")({
   head: () => ({ meta: [{ title: "Forgot password — PlagiShield AI" }] }),
@@ -17,13 +18,24 @@ function ForgotPasswordPage() {
   const [loading, setLoading] = useState(false);
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) {
+      toast.error("Enter the email address associated with your account.");
+      return;
+    }
+
     setLoading(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/reset-password`,
-    });
-    setLoading(false);
-    if (error) toast.error(error.message);
-    else toast.success("Reset link sent. Check your inbox.");
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+        redirectTo: APP_URLS.passwordReset,
+      });
+      if (error) throw error;
+      toast.success("If an account exists for that email, a reset link has been sent.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not send a password reset link.");
+    } finally {
+      setLoading(false);
+    }
   };
   return (
     <AuthShell

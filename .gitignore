@@ -1,3 +1,23 @@
+# Dependencies
+node_modules
+
+# Build output
+.dist
+dist
+dist-ssr
+.output
+.vinxi
+.tanstack/**
+.nitro
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+*.local
+.dev.vars
+.wrangler/
+
 # Logs
 logs
 *.log
@@ -6,20 +26,6 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
-
-node_modules
-dist
-dist-ssr
-.output
-.vinxi
-.tanstack/**
-.nitro
-*.local
-.env
-
-# Wrangler / Cloudflare
-.wrangler/
-.dev.vars
 
 # Editor directories and files
 .vscode/*
@@ -31,3 +37,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Consented model-evaluation exports can contain excerpts from private submissions.
+training-exports/

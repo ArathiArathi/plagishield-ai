@@ -49,10 +49,10 @@ function NotFoundComponent() {
           </Link>
         </div>
         <div className="mt-6 border-t border-border pt-4 text-xs text-muted-foreground flex flex-wrap justify-center gap-4">
-          <Link to="/analysis" className="hover:text-foreground hover:underline">
+          <Link to="/analysis" search={{ doc: undefined }} className="hover:text-foreground hover:underline">
             Analysis
           </Link>
-          <Link to="/reports" className="hover:text-foreground hover:underline">
+          <Link to="/reports" search={{ doc: undefined }} className="hover:text-foreground hover:underline">
             Reports
           </Link>
           <Link to="/humanizer" className="hover:text-foreground hover:underline">
@@ -136,10 +136,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           "Enterprise plagiarism intelligence and content authenticity for students, researchers, and institutions.",
       },
       { name: "theme-color", content: "#0B132B" },
-      { property: "og:url", content: "https://plagishieldai.vercel.app/" },
     ],
     links: [
-      { rel: "canonical", href: "https://plagishieldai.vercel.app/" },
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
       { rel: "alternate icon", href: "/favicon.ico" },
       { rel: "apple-touch-icon", href: "/logo-icon.svg" },
@@ -173,14 +171,17 @@ function RootComponent() {
   const pathname = useRouterState({ select: (r) => r.location.pathname });
   const { isAuthenticated, loading } = useAuth();
 
-  const isPublicRoute =
-    pathname === "/" ||
-    pathname.startsWith("/login") ||
-    pathname.startsWith("/register") ||
-    pathname.startsWith("/forgot-password") ||
-    pathname.startsWith("/reset-password") ||
-    pathname.startsWith("/verify-email") ||
-    pathname.startsWith("/auth");
+  // All non-auth application pages share the authenticated shell. The public
+  // allow-list stays explicit so future routes do not accidentally bypass auth.
+  const isPublicRoute = [
+    "/",
+    "/login",
+    "/register",
+    "/forgot-password",
+    "/reset-password",
+    "/verify-email",
+  ].some((route) => pathname === route || pathname.startsWith(`${route}/`)) ||
+    pathname.startsWith("/auth/");
 
   useEffect(() => {
     const onPreloadError = () => {

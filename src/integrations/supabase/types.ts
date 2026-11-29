@@ -74,6 +74,50 @@ export type Database = {
           },
         ];
       };
+      analysis_feedback: {
+        Row: {
+          id: string;
+          analysis_id: string;
+          user_id: string;
+          module: string;
+          outcome: string;
+          allow_training: boolean;
+          review_status: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          analysis_id: string;
+          user_id: string;
+          module: string;
+          outcome: string;
+          allow_training?: boolean;
+          review_status?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          analysis_id?: string;
+          user_id?: string;
+          module?: string;
+          outcome?: string;
+          allow_training?: boolean;
+          review_status?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "analysis_feedback_analysis_id_fkey";
+            columns: ["analysis_id"];
+            isOneToOne: false;
+            referencedRelation: "analyses";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       document_versions: {
         Row: {
           created_at: string;

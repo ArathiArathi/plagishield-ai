@@ -11,7 +11,10 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "postinstall": "node scripts/patch-tanstack-history.cjs",
-    "test:matcher": "node --experimental-strip-types --test scripts/similarity-matcher.test.mjs"
+    "test:matcher": "node --experimental-strip-types --test scripts/similarity-matcher.test.mjs",
+    "test:integrations": "node --test scripts/integration-contract.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "export:feedback": "node scripts/export-consented-analysis-feedback.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
@@ -69,7 +72,7 @@
     "unpdf": "^2.2.3",
     "vaul": "^1.1.2",
     "vite-tsconfig-paths": "^6.0.2",
-    "zod": "^3.24.2"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.32.0",
@@ -95,6 +98,7 @@
   },
   "overrides": {
     "@tanstack/start-server-core": "1.169.45",
-    "@tanstack/router-core": "1.171.39"
+    "@tanstack/router-core": "1.171.39",
+    "esbuild": "0.28.2"
   }
 }

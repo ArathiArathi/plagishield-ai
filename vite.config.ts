@@ -58,6 +58,11 @@ function vite7RolldownCompat(): Plugin {
 }
 
 export default defineConfig({
+  // The Lovable wrapper defaults Nitro to Cloudflare; Vercel needs its own server preset.
+  // Keep the Cloudflare default for Lovable previews and local workflows.
+  nitro: {
+    preset: process.env.VERCEL ? "vercel" : undefined,
+  },
   plugins: [vite7RolldownCompat()],
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).

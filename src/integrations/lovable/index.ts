@@ -9,43 +9,6 @@ type SignInOptions = {
   extraParams?: Record<string, string>;
 };
 
-async function isSupabaseProviderEnabled(
-  provider: string,
-): Promise<{ enabled: boolean; projectRef?: string }> {
-  try {
-    const url =
-      (supabase as any)?.supabaseUrl ||
-      (typeof import.meta !== "undefined" && import.meta.env?.VITE_SUPABASE_URL) ||
-      process.env.SUPABASE_URL ||
-      "https://efqiekytujylkcnlxnod.supabase.co";
-
-    const key =
-      (supabase as any)?.supabaseKey ||
-      (typeof import.meta !== "undefined" && import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY) ||
-      process.env.SUPABASE_PUBLISHABLE_KEY;
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2500);
-
-    const res = await fetch(`${url}/auth/v1/settings`, {
-      method: "GET",
-      headers: key ? { apikey: key } : {},
-      signal: controller.signal,
-    });
-    clearTimeout(timeout);
-
-    if (res.ok) {
-      const data = await res.json();
-      if (data?.external && typeof data.external[provider] === "boolean") {
-        return { enabled: data.external[provider], projectRef: "efqiekytujylkcnlxnod" };
-      }
-    }
-  } catch {
-    // In case of network timeout, allow fallback
-  }
-  return { enabled: true };
-}
-
 export const lovable = {
   auth: {
     signInWithOAuth: async (
@@ -79,19 +42,6 @@ export const lovable = {
           }
         } catch {
           // Fall through to native Supabase OAuth
-        }
-      }
-
-      // Check whether provider is enabled in Supabase before redirecting to avoid 400 raw JSON
-      if (provider !== "lovable") {
-        const status = await isSupabaseProviderEnabled(provider);
-        if (!status.enabled) {
-          return {
-            error: new Error(
-              `Unsupported provider: ${provider} is not enabled in your Supabase project (${status.projectRef || "efqiekytujylkcnlxnod"}). Please enable it in the Supabase Dashboard under Authentication → Providers → Google.`,
-            ),
-            isProviderNotEnabled: true,
-          };
         }
       }
 

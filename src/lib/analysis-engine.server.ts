@@ -9,9 +9,9 @@ import { extractText } from "@/lib/text-extract.server";
  *  1. Sentence segmentation + fingerprinting of the submitted text.
  *  2. Source retrieval over connected public scholarly indexes, followed by
  *     offset-preserving exact phrase matching with overlapping-source evidence.
- *  3. Stylometric AI-detection classifier (logistic regression over burstiness,
- *     lexical diversity, function-word and boilerplate features) blended with an
- *     LLM judgement from Lovable AI.
+ *  3. Experimental writing-pattern review using hand-weighted stylometric
+ *     heuristics and optional Gemini sentence/document assessments. This is not a
+ *     trained or validated authorship detector.
  *  4. Grammar/language checking through the public LanguageTool API.
  *  5. Citation verification through Crossref bibliographic matching.
  */
@@ -111,13 +111,15 @@ export type AnalysisResults = {
     highlights: Highlight[];
   };
   citations: {
-    score: number;
+    score: number | null;
+    status: "complete" | "partial" | "unavailable" | "no_references";
     total: number;
     verified: number;
     in_text: number;
     references: Array<{
       raw: string;
       verified: boolean;
+      verification_status: "verified" | "not_found" | "unavailable";
       matched_title?: string;
       doi?: string;
       year?: number;
@@ -680,23 +682,6 @@ async function scopusCandidates(phrase: string): Promise<Candidate[]> {
   }
 }
 
-/** Gemini Google Search Grounding for live internet, Scopus, conference, and open-access paper domains. */
-async function geminiSearchCandidates(query: string): Promise<Candidate[]> {
-  try {
-    const { searchWebSourcesWithGemini } = await import("@/lib/gemini.server");
-    const hits = await searchWebSourcesWithGemini(query);
-    return hits.map((h) => ({
-      title: h.title,
-      url: h.url,
-      text: h.text,
-      kind: classifyAcademicVenue(h.title, h.url),
-      provider: h.provider,
-    }));
-  } catch {
-    return [];
-  }
-}
-
 async function detectPlagiarism(
   text: string,
   sentences: Sentence[],
@@ -789,7 +774,6 @@ async function detectPlagiarism(
     docDblp,
     docDoaj,
     docScopus,
-    docGeminiWeb,
   ] = await Promise.all([
     wikipediaCandidates(docKeywords, cache),
     openAlexCandidates(docKeywords, true),
@@ -800,7 +784,6 @@ async function detectPlagiarism(
     dblpCandidates(docKeywords),
     doajCandidates(docKeywords),
     scopusCandidates(docKeywords),
-    geminiSearchCandidates(`${docKeywords} ${text.slice(0, 260)}`),
   ]);
   const docPool = [
     ...docWiki,
@@ -812,7 +795,6 @@ async function detectPlagiarism(
     ...docDblp,
     ...docDoaj,
     ...docScopus,
-    ...docGeminiWeb,
   ];
   queried += docPool.length;
 
@@ -1052,11 +1034,11 @@ function stylometry(text: string, sentences: Sentence[]) {
   // Generate detailed forensic reasoning
   let reasoning = "";
   if (score < 25) {
-    reasoning = `Analysis confirms authentic human authorship (estimated ${score}% AI likelihood). Text exhibits natural sentence-length burstiness (CV = ${burstiness.toFixed(2)}) with healthy structural delta (${deltaBurstiness.toFixed(2)}). Rich empirical markers, experimental references, and authorial agency (${humanEvidenceCount.toFixed(0)} evidentiary markers) are present without formulaic generative AI transitions.`;
+    reasoning = `The heuristic writing-pattern signal is low (${score}/100). This score is based on weak stylistic cues such as sentence-length variation (CV = ${burstiness.toFixed(2)}) and formulaic-phrase density (${aiPhraseDensity.toFixed(1)} per 1,000 words). It does not establish human authorship.`;
   } else if (score < 60) {
-    reasoning = `Text shows mixed stylometric characteristics (${score}% AI likelihood). While core sections display human research framing and empirical detail, localized passages contain standardized transition structures and predictable phrasing (${aiPhraseDensity.toFixed(1)} AI markers per 1k words), suggesting potential AI-assisted editing or automated paraphrasing.`;
+    reasoning = `The heuristic writing-pattern signal is mixed (${score}/100). Some passages contain repeated transitions or familiar phrase patterns (${aiPhraseDensity.toFixed(1)} per 1,000 words), while sentence-length variation (CV = ${burstiness.toFixed(2)}) and other features are inconclusive. These cues overlap with ordinary academic writing.`;
   } else {
-    reasoning = `High probability of synthetic generative AI authorship (${score}% AI likelihood). The text exhibits low sentence-length entropy (CV = ${burstiness.toFixed(2)}), repetitive triadic parallelisms, and a dense concentration of formulaic LLM transition idioms (${aiPhraseDensity.toFixed(1)} markers per 1k words) without primary empirical or experimental signatures.`;
+    reasoning = `The heuristic writing-pattern signal is elevated (${score}/100), based on formulaic phrase density (${aiPhraseDensity.toFixed(1)} per 1,000 words), sentence-length variation (CV = ${burstiness.toFixed(2)}), and repeated structural patterns. These features are not proof of AI use and can occur in human-written academic prose.`;
   }
 
   return {
@@ -1167,10 +1149,8 @@ function aiHighlights(
         provider: x.fromModel
           ? `Language-model sentence classifier (${AI_MODEL})`
           : "Forensic stylometric classifier",
-        confidence: (x.score >= 75 ? "high" : x.score >= 60 ? "medium" : "low") as
-          | "high"
-          | "medium"
-          | "low",
+        // A heuristic or general-purpose LLM score is not a validated authorship probability.
+        confidence: (x.fromModel ? "medium" : "low") as "medium" | "low",
       }))
   );
 }
@@ -1526,16 +1506,18 @@ function chunk_slice(text: string, offset: number, length: number) {
 /* -------------------------------------------- 4. citation verification */
 
 function extractReferences(text: string) {
-  const lines = text.split(/\n+/).map((l) => l.trim());
-  const refIndex = lines.findIndex((l) => /^(references|bibliography|works cited)\b/i.test(l));
-  const pool = refIndex >= 0 ? lines.slice(refIndex + 1) : lines;
+  const lines = text.split(/\n+/).map((line) => line.trim());
+  const refIndex = lines.findIndex((line) => /^(references|bibliography|works cited)\b/i.test(line));
+  // Do not scan the body of the paper as if every author-year sentence were a
+  // bibliography entry. If no dedicated section exists, report that fact instead.
+  const pool = refIndex >= 0 ? lines.slice(refIndex + 1) : [];
   const refs = pool
-    .filter((l) => l.length > 40 && /\(?(19|20)\d{2}\)?/.test(l) && /[A-Z][a-z]+/.test(l))
-    .map((l) => l.replace(/^\[\d+\]\s*/, "").replace(/^\d+\.\s*/, ""))
+    .filter((line) => line.length > 40 && /\(?(19|20)\d{2}\)?/.test(line) && /[A-Z][a-z]+/.test(line))
+    .map((line) => line.replace(/^\[\d+\]\s*/, "").replace(/^\d+\.\s*/, ""))
     .slice(0, 20);
   const inText = (
     text.match(
-      /\((?:[A-Z][A-Za-z\-']+(?:\s+(?:et al\.?|and|&)\s+[A-Z][A-Za-z\-']+)?,\s*(?:19|20)\d{2}[a-z]?)\)|\[\d{1,3}\]/g,
+      /\((?:[A-Z][A-Za-z\-']+(?:\s+(?:et\s+al\.?|and|&)\s+[A-Z][A-Za-z\-']+)?,\s*(?:19|20)\d{2}[a-z]?)\)|\[\d{1,3}\]/g,
     ) ?? []
   ).length;
   return { refs, inText, hasSection: refIndex >= 0 };
@@ -1543,110 +1525,135 @@ function extractReferences(text: string) {
 
 function extractTitleFromRef(raw: string): string {
   const quoted = raw.match(/["“]([^"”]+)["”]/);
-  if (quoted && quoted[1].length > 10) return quoted[1].trim();
+  if (quoted?.[1] && tokenize(quoted[1]).length >= 3) return quoted[1].trim();
+
+  // APA: Author (Year). Article title. Journal...
+  const apa = raw.match(/\((?:19|20)\d{2}[a-z]?\)\.?\s*([^.!?]+(?:[.!?](?=\s+[A-Z][a-z]))?)/i);
+  if (apa?.[1] && tokenize(apa[1]).length >= 3) return apa[1].trim();
+
+  // Common author/title/year styles: use the longest plausible title-like sentence,
+  // not the whole citation (which would inflate similarity through author names).
   const parts = raw
-    .split(/[.,]/)
-    .map((p) => p.trim())
-    .filter((p) => p.length > 15);
-  return parts[0] || raw;
+    .split(/\.\s+/)
+    .map((part) => part.replace(/^\s*(?:\[\d+\]|\d+\.)\s*/, "").trim())
+    .filter((part) => tokenize(part).length >= 4)
+    .filter((part) => !/^(vol\.?|volume|no\.?|issue|pp?\.?|pages|doi:)/i.test(part));
+  if (parts.length > 1) {
+    const withoutYear = parts.filter((part) => !/^\(?\d{4}\)?$/.test(part));
+    return (withoutYear[1] ?? withoutYear[0] ?? parts[0] ?? raw).trim();
+  }
+  return parts[0] ?? raw;
 }
 
 function titleSimilarity(a: string, b: string) {
-  const A = new Set(tokenize(a));
-  const B = new Set(tokenize(b));
-  if (A.size === 0 || B.size === 0) return 0;
-  let inter = 0;
-  for (const w of A) if (B.has(w)) inter += 1;
-  return inter / Math.min(A.size, B.size);
+  const stopWords = new Set(["a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "via", "with"]);
+  const A = new Set(tokenize(a).filter((word) => !stopWords.has(word) && word.length > 1));
+  const B = new Set(tokenize(b).filter((word) => !stopWords.has(word) && word.length > 1));
+  if (A.size < 3 || B.size < 3) return 0;
+  let intersection = 0;
+  for (const word of A) if (B.has(word)) intersection += 1;
+  // Use overlap against the larger title to avoid declaring a short substring
+  // or a list of author names to be a verified paper title.
+  return intersection / Math.max(A.size, B.size);
 }
 
 async function verifyCitations(text: string) {
   const { refs, inText, hasSection } = extractReferences(text);
   const issues: string[] = [];
 
+  if (!hasSection) {
+    issues.push("No dedicated References/Bibliography section header detected.");
+  }
+
   const references = await mapLimit(refs, 3, async (raw) => {
     const extractedTitle = extractTitleFromRef(raw);
     let verified = false;
-    let matchedTitle: string | undefined = undefined;
-    let doi: string | undefined = undefined;
-    let year: number | undefined = undefined;
+    let matchedTitle: string | undefined;
+    let doi: string | undefined;
+    let year: number | undefined;
+    let indexResponded = false;
 
-    // 1. Crossref rows=3 by title
     const crData = await getJson(
-      `https://api.crossref.org/works?rows=3&select=title,DOI,issued&query.title=${encodeURIComponent(extractedTitle)}&mailto=integrity@plagishield.app`,
+      `https://api.crossref.org/works?rows=5&select=title,DOI,issued&query.title=${encodeURIComponent(extractedTitle)}&mailto=integrity@plagishield.app`,
       7000,
     );
+    if (crData?.message && Array.isArray(crData.message.items)) indexResponded = true;
     for (const item of crData?.message?.items ?? []) {
-      const itTitle: string = item?.title?.[0] ?? "";
-      if (titleSimilarity(extractedTitle, itTitle) >= 0.45) {
+      const itemTitle: string = item?.title?.[0] ?? "";
+      if (titleSimilarity(extractedTitle, itemTitle) >= 0.78) {
         verified = true;
-        matchedTitle = itTitle;
+        matchedTitle = itemTitle;
         doi = item?.DOI;
         year = item?.issued?.["date-parts"]?.[0]?.[0];
         break;
       }
     }
 
-    // 2. OpenAlex fallback
     if (!verified) {
       const oaData = await getJson(
-        `https://api.openalex.org/works?search=${encodeURIComponent(extractedTitle)}&per-page=3&select=id,doi,title,publication_year`,
+        `https://api.openalex.org/works?search=${encodeURIComponent(extractedTitle)}&per-page=5&select=id,doi,title,publication_year`,
         7000,
       );
-      for (const w of oaData?.results ?? []) {
-        const wTitle: string = w?.title ?? "";
-        if (titleSimilarity(extractedTitle, wTitle) >= 0.45) {
+      if (Array.isArray(oaData?.results)) indexResponded = true;
+      for (const work of oaData?.results ?? []) {
+        const workTitle: string = work?.title ?? "";
+        if (titleSimilarity(extractedTitle, workTitle) >= 0.78) {
           verified = true;
-          matchedTitle = wTitle;
-          doi = w?.doi ?? w?.id;
-          year = w?.publication_year;
+          matchedTitle = workTitle;
+          doi = work?.doi ?? work?.id;
+          year = work?.publication_year;
           break;
         }
       }
     }
 
-    if (!verified)
-      issues.push(`Could not verify reference against scholarly index: "${raw.slice(0, 90)}…"`);
+    const verificationStatus = verified ? "verified" : indexResponded ? "not_found" : "unavailable";
+    if (verificationStatus === "not_found") {
+      issues.push(`No sufficiently close title match was found in Crossref/OpenAlex: "${raw.slice(0, 90)}…"`);
+    } else if (verificationStatus === "unavailable") {
+      issues.push(`Scholarly index services were unavailable for this reference; it was not assessed: "${raw.slice(0, 90)}…"`);
+    }
     if (!/\(?(19|20)\d{2}\)?/.test(raw))
       issues.push(`Missing publication year: "${raw.slice(0, 70)}…"`);
 
     return {
       raw,
       verified,
+      verification_status: verificationStatus as "verified" | "not_found" | "unavailable",
       matched_title: matchedTitle,
       doi,
       year,
     };
   });
 
-  if (!hasSection && refs.length > 0)
-    issues.push("No dedicated References/Bibliography section header detected.");
-  if (refs.length === 0) issues.push("No parsable reference entries were found in the submission.");
-  if (inText === 0 && refs.length > 0)
-    issues.push("Reference list present but no in-text citations were detected.");
-
-  const verified = references.filter((r) => r.verified).length;
-  let base: number;
-  let penalty = 0;
-  if (refs.length > 0) {
-    base = (verified / refs.length) * 100;
-    penalty = (inText === 0 ? 15 : 0) + (!hasSection ? 8 : 0);
-  } else {
-    // If no references, check if document is an academic paper or standard prose
-    const isAcademic = /(abstract|methodology|dataset|references|bibliography|ieee|acm|doi:)/i.test(
-      text,
-    );
-    base = isAcademic ? 45 : 85;
-    if (isAcademic) {
-      issues.push(
-        "Academic paper structure detected, but no reference list found. Scholarly submissions should include bibliography entries.",
-      );
-    }
+  if (refs.length === 0) {
+    issues.push("No parsable reference entries were found in a clearly identified references section.");
+    if (inText > 0) issues.push("In-text citations were detected, but no bibliography entries could be parsed.");
+    return {
+      score: null,
+      status: "no_references" as const,
+      total: 0,
+      verified: 0,
+      in_text: inText,
+      references,
+      issues: issues.slice(0, 25),
+    };
   }
-  const score = Math.max(20, Math.min(100, Math.round(base - penalty + (verified > 0 ? 5 : 0))));
+
+  if (inText === 0) issues.push("Reference list present but no in-text citations were detected.");
+
+  const verified = references.filter((reference) => reference.verified).length;
+  const unavailable = references.filter((reference) => reference.verification_status === "unavailable").length;
+  const status: "complete" | "partial" | "unavailable" =
+    unavailable === references.length ? "unavailable" : unavailable > 0 ? "partial" : "complete";
+  const score =
+    status !== "complete"
+      ? null
+      : Math.max(0, Math.min(100, Math.round((verified / refs.length) * 100) - (inText === 0 ? 15 : 0)));
 
   return {
     score,
+    status,
     total: refs.length,
     verified,
     in_text: inText,
@@ -1775,7 +1782,25 @@ export async function analyzeDocument(
         aiScore,
         grammarScore: grammar.score,
         citationScore: citations.score,
+        citationStatus: citations.status,
+        aiConfidence: confidence === "medium" ? "medium" : "low",
+        aiReasoning: judgement?.reasoning || sty.reasoning,
         matchesCount: plag.matches.length,
+        matchedSources: plag.matches.slice(0, 12).map((match) => ({
+          source: match.source,
+          url: match.url,
+          overlap: match.similarity,
+          submissionPassage: match.snippet,
+          sourcePassage: match.matched_snippet,
+        })),
+        grammarIssues: grammar.issues.slice(0, 20).map((issue) => ({
+          type: issue.type,
+          severity: issue.severity,
+          passage: issue.text,
+          suggestion: issue.suggestion,
+          message: issue.message,
+        })),
+        citationWarnings: citations.issues.slice(0, 20),
         textExcerpt: text.slice(0, 3500),
       });
     }
@@ -1790,8 +1815,8 @@ export async function analyzeDocument(
       words: totalWords,
       sentences: sentences.length,
       characters: text.length,
-      truncated: false,
-      character_limit: 0,
+      truncated: textTruncated,
+      character_limit: 120000,
       sources_queried: plag.queried,
       checked_at: new Date().toISOString(),
     },
