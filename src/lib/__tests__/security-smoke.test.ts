@@ -48,7 +48,7 @@ describe("Security Protocols & Rate Limiting", () => {
   it("never resolves empty or whitespace-only Gemini API keys", () => {
     const prev = process.env.GEMINI_API_KEY;
     process.env.GEMINI_API_KEY = "   ";
-    expect(() => resolveGeminiApiKey()).toThrow("Gemini API key is not configured");
+    expect(() => resolveGeminiApiKey()).toThrow("Gemini AI is not configured on this deployment");
     if (prev !== undefined) process.env.GEMINI_API_KEY = prev;
     else delete process.env.GEMINI_API_KEY;
   });

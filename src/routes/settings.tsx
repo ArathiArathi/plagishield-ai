@@ -65,6 +65,7 @@ function SettingsPage() {
     currentPeriodEnd,
     hasBillingCustomer,
     openBillingPortal,
+    transactions,
   } = useSubscription();
   const [upgradeOpen, setUpgradeOpen] = useState(false);
 
@@ -343,6 +344,60 @@ function SettingsPage() {
               })}
             </div>
           </div>
+
+          {transactions.length > 0 && (
+            <Card className="p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-base font-semibold text-foreground">
+                    Transaction History (Sandbox)
+                  </h4>
+                  <p className="text-xs text-muted-foreground">
+                    Recent simulated subscription payments in this workspace.
+                  </p>
+                </div>
+                <Badge variant="outline" className="text-[11px]">
+                  {transactions.length} record(s)
+                </Badge>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b text-left text-muted-foreground">
+                      <th className="py-2 pr-3 font-medium">Transaction ID</th>
+                      <th className="py-2 pr-3 font-medium">Plan</th>
+                      <th className="py-2 pr-3 font-medium">Payment Method</th>
+                      <th className="py-2 pr-3 font-medium">Amount</th>
+                      <th className="py-2 pr-3 font-medium">Date</th>
+                      <th className="py-2 font-medium text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {transactions.map((tx) => (
+                      <tr key={tx.id} className="border-b last:border-0">
+                        <td className="py-2.5 pr-3 font-mono font-medium">{tx.id}</td>
+                        <td className="py-2.5 pr-3">
+                          {tx.planName} ({tx.billingCycle})
+                        </td>
+                        <td className="py-2.5 pr-3 text-muted-foreground">{tx.paymentMethod}</td>
+                        <td className="py-2.5 pr-3 font-medium">
+                          ₹{tx.amountInr.toLocaleString("en-IN")}
+                        </td>
+                        <td className="py-2.5 pr-3 text-muted-foreground">
+                          {new Date(tx.createdAt).toLocaleDateString()}
+                        </td>
+                        <td className="py-2.5 text-right">
+                          <Badge className="bg-emerald-600 text-white hover:bg-emerald-600 text-[10px]">
+                            Succeeded
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
         </TabsContent>
 
         {/* Profile Tab */}
@@ -555,7 +610,7 @@ function SettingsPage() {
             <Separator />
             <Row
               title="Two-factor authentication"
-              desc="Add an extra layer of protection to your credentials."
+              desc="Enable TOTP MFA in Supabase Dashboard → Authentication → Multi-Factor Authentication, then wire supabase.auth.mfa.enroll()."
               control={<Badge variant="outline">Not configured</Badge>}
             />
             <Separator />
@@ -583,9 +638,11 @@ function SettingsPage() {
               <Badge variant="outline">Not configured</Badge>
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Email delivery is not connected yet. Analysis-complete alerts, flagged-document alerts,
-              and weekly digests are therefore unavailable. No notification preferences are saved
-              until a delivery provider is configured.
+              Email delivery is not connected yet. To enable analysis-complete alerts, flagged
+              document alerts, and weekly digests, configure Custom SMTP (Resend/SendGrid/SES) in
+              Supabase Dashboard → Authentication → SMTP Settings, or set{" "}
+              <code className="rounded bg-muted px-1 py-0.5 text-[11px]">RESEND_API_KEY</code> on
+              the server (see <code className="rounded bg-muted px-1 py-0.5 text-[11px]">CONFIGURATION_GUIDE.md</code>).
             </p>
           </Card>
         </TabsContent>
@@ -602,7 +659,9 @@ function SettingsPage() {
                 </h3>
               </div>
               <p className="text-xs text-muted-foreground mt-1 max-w-xl">
-                These connectors are shown for planning only. None currently authenticates with an external provider or transfers files.
+                These connectors require server-side OAuth client secrets or institutional API
+                tokens. See <code className="rounded bg-muted px-1 py-0.5 text-[11px]">CONFIGURATION_GUIDE.md</code>{" "}
+                for step-by-step setup instructions for Google Drive, OneDrive, Canvas, and Moodle.
               </p>
             </div>
 
