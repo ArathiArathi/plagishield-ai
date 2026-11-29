@@ -4,6 +4,11 @@ import { supabase } from "../supabase/client";
 
 const lovableAuth = createLovableAuth();
 
+type SignInOptions = {
+  redirect_uri?: string;
+  extraParams?: Record<string, string>;
+};
+
 export const lovable = {
   auth: {
     signInWithOAuth: async (
