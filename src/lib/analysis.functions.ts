@@ -325,22 +325,9 @@ export const processQueue = createServerFn({ method: "POST" })
       };
     }
 
-    // Atomically claim the pending job
-    const { data: claimed, error: claimError } = await supabaseAdmin
-      .from("analyses")
-      .update({
-        status: "processing",
-        error: null,
-        results: { stage: "extracting", stage_pct: 15 },
-      })
-      .eq("id", next.id)
-      .eq("status", "pending")
-      .select("id")
-      .maybeSingle();
-    if (claimError) throw claimError;
-    if (!claimed) return { started: false as const, reason: "claimed" as const };
-
-    // Execute the analysis pipeline
+    // execute() performs the guarded status transition after re-validating
+    // the document, analysis, and version ownership chain. Do not claim the row
+    // here: doing so previously caused the queue to race against execute().
     const res = await execute(ctx, {
       analysisId: next.id,
       documentId: next.document_id,
