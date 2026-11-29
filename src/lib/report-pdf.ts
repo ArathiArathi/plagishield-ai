@@ -13,6 +13,8 @@ export type PdfHighlight = {
   source?: string;
   url?: string;
   note?: string;
+  matched_snippet?: string;
+  provider?: string;
   alternate_sources?: Array<{ source: string; url?: string; type: string }>;
 };
 

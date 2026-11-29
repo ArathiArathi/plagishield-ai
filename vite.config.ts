@@ -34,6 +34,25 @@ function vite7RolldownCompat(): Plugin {
           ...envConfig.build.rolldownOptions,
         };
       }
+      if (name === "client") {
+        envConfig.build = envConfig.build ?? {};
+        envConfig.build.chunkSizeWarningLimit = 1000;
+        envConfig.build.rollupOptions = envConfig.build.rollupOptions ?? {};
+        const existingOutput = envConfig.build.rollupOptions.output ?? {};
+        envConfig.build.rollupOptions.output = {
+          ...existingOutput,
+          manualChunks(id: string) {
+            if (!id.includes("node_modules")) return undefined;
+            if (id.includes("recharts") || id.includes("d3-")) return "vendor-charts";
+            if (id.includes("jspdf") || id.includes("html2canvas") || id.includes("canvg")) {
+              return "vendor-pdf";
+            }
+            if (id.includes("@supabase")) return "vendor-supabase";
+            if (id.includes("@radix-ui")) return "vendor-radix";
+            return undefined;
+          },
+        };
+      }
     },
     transform(code, id) {
       if (

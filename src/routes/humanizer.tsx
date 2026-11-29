@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
@@ -43,7 +43,7 @@ export const Route = createFileRoute("/humanizer")({
       },
     ],
   }),
-  validateSearch: (search: Record<string, unknown>) => ({
+  validateSearch: (search: Record<string, unknown>): { doc?: string; text?: string } => ({
     doc: typeof search.doc === "string" ? search.doc : undefined,
     text: typeof search.text === "string" ? search.text : undefined,
   }),
@@ -52,7 +52,9 @@ export const Route = createFileRoute("/humanizer")({
 
 function HumanizerPage() {
   const search = Route.useSearch();
-  const { documents } = useWorkspaceData();
+  const { data } = useWorkspaceData();
+  const documents = useMemo(() => data?.documents ?? [], [data?.documents]);
+  const analyses = useMemo(() => data?.analyses ?? [], [data?.analyses]);
   const { settings, geminiRequestOpts } = useGeminiSettings();
   const runHumanize = useServerFn(humanizeTextFn);
 
@@ -73,15 +75,13 @@ function HumanizerPage() {
 
   useEffect(() => {
     if (!selectedDocId) return;
-    const doc = documents.find((d) => d.id === selectedDocId);
-    const extracted =
-      (doc?.latestAnalysis?.results as { document_text?: string; text_excerpt?: string } | null)
-        ?.document_text ??
-      (doc?.latestAnalysis?.results as { text_excerpt?: string } | null)?.text_excerpt;
+    const analysis = analyses.find((a) => a.document_id === selectedDocId);
+    const results = analysis?.results as { document_text?: string; text_excerpt?: string } | null;
+    const extracted = results?.document_text ?? results?.text_excerpt;
     if (extracted) {
       setInputText(extracted.slice(0, 10000));
     }
-  }, [selectedDocId, documents]);
+  }, [selectedDocId, analyses]);
 
   const wordCount = inputText.trim() ? inputText.trim().split(/\s+/).filter(Boolean).length : 0;
 
