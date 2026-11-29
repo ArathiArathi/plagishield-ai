@@ -57,14 +57,19 @@ test("all first-level app routes exist for sidebar navigation and 404 recovery l
   const tree = await read("../src/components/layout/AppSidebar.tsx");
   const root = await read("../src/routes/__root.tsx");
   const routeFiles = [
-    "analysis", "analytics", "dashboard", "documents", "humanizer", "references",
-    "reports", "repository", "settings",
+    "index", "analysis", "analytics", "dashboard", "documents", "forgot-password", "humanizer",
+    "login", "references", "register", "reports", "repository", "reset-password", "settings",
+    "verify-email", "auth.callback", "auth.google.callback",
   ];
   for (const name of routeFiles) {
     const route = await read(`../src/routes/${name}.tsx`);
     assert.match(route, /createFileRoute\(/, `${name} route should declare a TanStack file route`);
   }
+  const routeTree = await read("../src/routeTree.gen.ts");
   assert.match(tree, /to=\{item\.url\}/);
+  for (const name of routeFiles) {
+    assert.match(routeTree, new RegExp(`\\./routes/${name.replaceAll(".", "\\\\.")}`));
+  }
   assert.match(root, /to="\/analysis"/);
 });
 
