@@ -54,7 +54,7 @@ function ReferencesPage() {
   const { data } = useWorkspaceData();
   const documents = useMemo(() => data?.documents ?? [], [data?.documents]);
   const analyses = useMemo(() => data?.analyses ?? [], [data?.analyses]);
-  const { settings, geminiRequestOpts } = useGeminiSettings();
+  const { settings, geminiRequestOpts, isLoading: geminiStatusLoading } = useGeminiSettings();
   const runFindRefs = useServerFn(findReferencesFn);
 
   const [selectedDocId, setSelectedDocId] = useState<string>(search.doc ?? "");
@@ -76,7 +76,7 @@ function ReferencesPage() {
 
   const handleFindReferences = async () => {
     if (!settings.enabled) {
-      toast.error("Gemini AI is disabled in Settings > Gemini AI.");
+      toast.error("Gemini AI is not configured on this deployment. Ask the administrator to set GEMINI_API_KEY.");
       return;
     }
     if (queryText.trim().length < 10) {
@@ -121,10 +121,21 @@ function ReferencesPage() {
         actions={
           <Badge variant="outline" className="gap-1.5 px-2.5 py-1 text-xs">
             <Sparkles className="h-3.5 w-3.5 text-primary" />
-            Powered by Gemini AI
+            {geminiStatusLoading ? "Checking Gemini AI…" : settings.enabled ? "Gemini AI available" : "Gemini AI not configured"}
           </Badge>
         }
       />
+
+
+      {!geminiStatusLoading && !settings.enabled && (
+        <Card className="border-warning/30 bg-warning/5 p-3">
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Gemini AI is not configured on this deployment. An administrator must set the server-side
+            <code className="mx-1 rounded bg-muted px-1 py-0.5">GEMINI_API_KEY</code>
+            environment variable before this tool can run.
+          </p>
+        </Card>
+      )}
 
       <Card className="p-4 space-y-4">
         <div className="grid gap-4 md:grid-cols-4 items-end">
@@ -178,7 +189,7 @@ function ReferencesPage() {
             </Select>
           </div>
 
-          <Button onClick={handleFindReferences} disabled={loading} className="w-full">
+          <Button onClick={handleFindReferences} disabled={loading || geminiStatusLoading || !settings.enabled} className="w-full">
             {loading ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
