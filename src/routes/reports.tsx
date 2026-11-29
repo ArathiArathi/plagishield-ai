@@ -99,10 +99,22 @@ type Results = {
   };
   ai_detection?: { confidence?: string; reasoning?: string; highlights?: Highlight[] };
   grammar?: {
-    issues?: Array<{ type?: string; severity?: string; text?: string; suggestion?: string }>;
+    issues?: Array<{
+      type?: string;
+      severity?: string;
+      text?: string;
+      suggestion?: string;
+      message?: string;
+    }>;
     highlights?: Highlight[];
   };
-  citations?: { total?: number; verified?: number; issues?: string[] };
+  citations?: {
+    score?: number | null;
+    status?: "complete" | "partial" | "unavailable" | "no_references";
+    total?: number;
+    verified?: number;
+    issues?: string[];
+  };
   composition?: CompositionSlice[];
   issues?: IssueItem[];
 };
