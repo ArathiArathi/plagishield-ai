@@ -150,5 +150,31 @@ test("security settings do not claim Google OAuth or two-factor authentication i
   );
   assert.match(security, /Verify setup/);
   assert.match(security, /Not configured/);
-  assert.match(security, /getSession\(\)/);
+  assert.match(settings, /supabase\.auth\.getSession\(\)/);
+});
+
+
+test("Gemini availability comes from an authenticated server check and never exposes the API key", async () => {
+  const functions = await read("../src/lib/gemini.functions.ts");
+  const hook = await read("../src/hooks/use-gemini-settings.ts");
+  const server = await read("../src/lib/gemini.server.ts");
+  assert.match(functions, /getGeminiConfigurationFn/);
+  assert.match(functions, /middleware\(\[requireSupabaseAuth\]\)/);
+  assert.match(functions, /hasServerGeminiKey/);
+  assert.match(functions, /return \{ configured: hasServerGeminiKey\(\), model: DEFAULT_GEMINI_MODEL \}/);
+  assert.doesNotMatch(functions, /return \{[^}]*apiKey/);
+  assert.match(hook, /getGeminiConfigurationFn/);
+  assert.match(hook, /enabled: status\.data\?\.configured === true/);
+  assert.match(server, /server-side GEMINI_API_KEY/);
+});
+
+test("Gemini-powered routes do not refer users to a nonexistent Gemini settings screen", async () => {
+  const humanizer = await read("../src/routes/humanizer.tsx");
+  const references = await read("../src/routes/references.tsx");
+  const reports = await read("../src/routes/reports.tsx");
+  for (const source of [humanizer, references, reports]) {
+    assert.doesNotMatch(source, /Settings > Gemini AI/);
+    assert.match(source, /GEMINI_API_KEY/);
+    assert.match(source, /geminiStatusLoading \|\| !settings\.enabled/);
+  }
 });
