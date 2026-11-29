@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { ReportInput, ReportKind } from "@/lib/report-pdf";
-import { generateReportSummaryFn } from "@/lib/gemini.functions";
+import { generateReportSummaryFn, saveAnalysisFeedbackFn } from "@/lib/gemini.functions";
 import { useGeminiSettings } from "@/hooks/use-gemini-settings";
 
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -125,7 +125,17 @@ function ReportsPage() {
   const { data, isLoading } = useWorkspaceData();
   const { settings, geminiRequestOpts, isLoading: geminiStatusLoading } = useGeminiSettings();
   const generateAiSummary = useServerFn(generateReportSummaryFn);
+  const saveFeedback = useServerFn(saveAnalysisFeedbackFn);
   const [aiDownloading, setAiDownloading] = useState(false);
+  const [feedbackModule, setFeedbackModule] = useState<
+    "similarity" | "ai_writing" | "grammar" | "citation" | "overall_report"
+  >("overall_report");
+  const [feedbackOutcome, setFeedbackOutcome] = useState<
+    "accurate" | "false_positive" | "missed_issue" | "uncertain"
+  >("accurate");
+  const [allowTraining, setAllowTraining] = useState(false);
+  const [feedbackSaving, setFeedbackSaving] = useState(false);
+  const [feedbackSaved, setFeedbackSaved] = useState(false);
 
   const analyses = (data?.analyses ?? []).filter((a) => a.status === "completed");
   const reportable = (data?.documents ?? []).filter((d) =>
@@ -272,6 +282,31 @@ function ReportsPage() {
     },
   ];
 
+  const submitAnalysisFeedback = async () => {
+    if (!analysis?.id) return;
+    setFeedbackSaving(true);
+    try {
+      await saveFeedback({
+        data: {
+          analysisId: analysis.id,
+          module: feedbackModule,
+          outcome: feedbackOutcome,
+          allowTraining,
+        },
+      });
+      setFeedbackSaved(true);
+      toast.success(
+        allowTraining
+          ? "Feedback saved. You explicitly opted in to evaluation and potential future tuning."
+          : "Feedback saved. Your analysis was not opted in for model training.",
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save analysis feedback.");
+    } finally {
+      setFeedbackSaving(false);
+    }
+  };
+
   const downloadWithAiSummary = async () => {
     if (!settings.enabled) {
       toast.error("Gemini AI is not configured on this deployment. Ask the administrator to set GEMINI_API_KEY.");
@@ -386,6 +421,71 @@ function ReportsPage() {
               conclusions.
             </p>
           </div>
+        </div>
+      </Card>
+
+      <Card className="p-6 space-y-4">
+        <div>
+          <h3 className="text-base font-semibold text-foreground">Help improve analysis quality</h3>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            Optional human feedback helps us measure false positives and missed findings. Feedback is linked to your account and this analysis.
+          </p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="space-y-1.5 text-xs font-medium text-foreground">
+            Module
+            <select
+              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={feedbackModule}
+              onChange={(event) => {
+                setFeedbackModule(event.target.value as typeof feedbackModule);
+                setFeedbackSaved(false);
+              }}
+            >
+              <option value="overall_report">Overall report</option>
+              <option value="similarity">Text similarity</option>
+              <option value="ai_writing">AI writing-pattern signal</option>
+              <option value="grammar">Grammar</option>
+              <option value="citation">Citation verification</option>
+            </select>
+          </label>
+          <label className="space-y-1.5 text-xs font-medium text-foreground">
+            Assessment
+            <select
+              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={feedbackOutcome}
+              onChange={(event) => {
+                setFeedbackOutcome(event.target.value as typeof feedbackOutcome);
+                setFeedbackSaved(false);
+              }}
+            >
+              <option value="accurate">Accurate</option>
+              <option value="false_positive">False positive</option>
+              <option value="missed_issue">Missed issue</option>
+              <option value="uncertain">Not sure</option>
+            </select>
+          </label>
+        </div>
+        <label className="flex items-start gap-2 rounded-md border border-border p-3 text-xs leading-relaxed">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+            checked={allowTraining}
+            onChange={(event) => {
+              setAllowTraining(event.target.checked);
+              setFeedbackSaved(false);
+            }}
+          />
+          <span>
+            <strong>Optional: allow this saved analysis and my feedback to be used for evaluation and potential future model tuning.</strong>
+            {" "}Leave unchecked to submit feedback without training consent. Only opt in if you have the right to share this work and it contains no confidential, personal, or third-party sensitive information. Feedback alone does not automatically train a model.
+          </span>
+        </label>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button size="sm" onClick={() => void submitAnalysisFeedback()} disabled={feedbackSaving}>
+            {feedbackSaving ? "Saving feedback…" : feedbackSaved ? "Update feedback" : "Submit feedback"}
+          </Button>
+          {feedbackSaved && <Badge variant="outline">Saved</Badge>}
         </div>
       </Card>
 
