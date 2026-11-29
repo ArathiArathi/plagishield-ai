@@ -60,11 +60,11 @@ export function ImprovementPanel({
         data: {
           documentName,
           similarityScore,
-          text: documentText,
+          text: documentText.slice(0, 25000),
           matches: matches.map((m) => ({
             source: m.source || "Matched Source",
             similarity: Number(m.similarity ?? 0),
-            snippet: m.snippet,
+            snippet: m.snippet?.slice(0, 1500),
             url: m.url,
           })),
           ...geminiRequestOpts,

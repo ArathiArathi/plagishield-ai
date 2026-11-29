@@ -66,7 +66,7 @@ export const saveAnalysisFeedbackFn = createServerFn({ method: "POST" })
 const ImprovePaperSchema = z.object({
   documentName: z.string().min(1).max(255),
   similarityScore: z.number().min(0).max(100),
-  text: z.string().min(20, "Document text is too short to analyze.").max(30000),
+  text: z.string().min(20, "Document text is too short to analyze.").max(120000),
   matches: z
     .array(
       z.object({
@@ -102,7 +102,7 @@ export const getPaperImprovementsFn = createServerFn({ method: "POST" })
   });
 
 const HumanizeSchema = z.object({
-  text: z.string().min(15, "Please provide at least 15 characters to humanize.").max(30000),
+  text: z.string().min(15, "Please provide at least 15 characters to humanize.").max(60000),
   tone: z.enum(["academic", "natural", "concise", "conversational"]).default("academic"),
   intensity: z.enum(["light", "balanced", "deep"]).default("balanced"),
   preserveCitations: z.boolean().default(true),

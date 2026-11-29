@@ -71,9 +71,46 @@ type SubscriptionRecord = {
   current_period_end: string | null;
 };
 
+export type SimulatedTransaction = {
+  id: string;
+  planId: SubscriptionPlanId;
+  planName: string;
+  billingCycle: BillingCycle;
+  amountInr: number;
+  paymentMethod: string;
+  status: "succeeded";
+  createdAt: string;
+};
+
 const ACTIVE_STATUSES = new Set(["active", "trialing"]);
 const BILLING_PORTAL_STATUSES = new Set(["active", "trialing", "past_due", "unpaid"]);
 const DEMO_STORAGE_KEY_PREFIX = "plagishield_demo_subscription_";
+const DEMO_TXN_STORAGE_KEY_PREFIX = "plagishield_demo_txns_";
+
+function getDemoTransactions(userId: string): SimulatedTransaction[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(`${DEMO_TXN_STORAGE_KEY_PREFIX}${userId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SimulatedTransaction[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveDemoTransaction(userId: string, tx: SimulatedTransaction): SimulatedTransaction[] {
+  const existing = getDemoTransactions(userId);
+  const next = [tx, ...existing].slice(0, 20);
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(`${DEMO_TXN_STORAGE_KEY_PREFIX}${userId}`, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return next;
+}
 
 function getDemoSubscription(userId: string): SubscriptionRecord | null {
   if (typeof window === "undefined") return null;
@@ -122,6 +159,7 @@ export function useSubscription() {
   const { user } = useAuth();
   const { data: wsData } = useWorkspaceData();
   const [record, setRecord] = useState<SubscriptionRecord | null>(null);
+  const [transactions, setTransactions] = useState<SimulatedTransaction[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   const refreshSubscription = useCallback(async () => {
@@ -152,6 +190,7 @@ export function useSubscription() {
     }
 
     setRecord(subData);
+    setTransactions(getDemoTransactions(user.id));
     setIsLoading(false);
   }, [user]);
 
@@ -180,14 +219,18 @@ export function useSubscription() {
   const hasBillingCustomer = Boolean(record?.stripe_customer_id && !isDemo);
 
   const activateDemoPlan = useCallback(
-    (newPlan: SubscriptionPlanId, billingCycle: BillingCycle = "monthly") => {
-      if (!user) return false;
+    (
+      newPlan: SubscriptionPlanId,
+      billingCycle: BillingCycle = "monthly",
+      paymentMethod = "Simulated Card •••• 4242",
+    ): SimulatedTransaction | null => {
+      if (!user) return null;
       const targetPlan = SUBSCRIPTION_PLANS[newPlan] ?? SUBSCRIPTION_PLANS.free;
       if (newPlan === "free") {
         setDemoSubscription(user.id, null);
         setRecord(null);
         toast.success("Switched to Free tier.");
-        return true;
+        return null;
       }
 
       const periodEnd = new Date();
@@ -204,12 +247,28 @@ export function useSubscription() {
         current_period_end: periodEnd.toISOString(),
       };
 
+      const amountInr =
+        billingCycle === "annual" ? targetPlan.priceAnnual : targetPlan.priceMonthly;
+      const txn: SimulatedTransaction = {
+        id: `TXN-SIM-${Date.now().toString(36).toUpperCase()}`,
+        planId: newPlan,
+        planName: targetPlan.name,
+        billingCycle,
+        amountInr,
+        paymentMethod,
+        status: "succeeded",
+        createdAt: new Date().toISOString(),
+      };
+
       setDemoSubscription(user.id, demoRecord);
       setRecord(demoRecord);
+      const updatedTxns = saveDemoTransaction(user.id, txn);
+      setTransactions(updatedTxns);
+
       toast.success(
-        `🎉 Activated ${targetPlan.name} Plan (Demo Mode)! Monthly allowance is now ${targetPlan.docLimit} documents.`,
+        `Activated ${targetPlan.name} Plan! Monthly allowance is now ${targetPlan.docLimit} documents.`,
       );
-      return true;
+      return txn;
     },
     [user],
   );
@@ -235,7 +294,8 @@ export function useSubscription() {
     async (newPlan: SubscriptionPlanId, billingCycle: BillingCycle = "monthly") => {
       if (!SUBSCRIPTION_PLANS[newPlan]) return false;
       if (newPlan === "free") {
-        return activateDemoPlan("free");
+        activateDemoPlan("free");
+        return true;
       }
       if (record && BILLING_PORTAL_STATUSES.has(record.status) && !isDemo) {
         return openBillingPortal();
@@ -255,7 +315,7 @@ export function useSubscription() {
       }
 
       // Automatically fallback to Demo Mode if Stripe is unconfigured or prices are absent
-      return activateDemoPlan(newPlan, billingCycle);
+      return Boolean(activateDemoPlan(newPlan, billingCycle));
     },
     [activateDemoPlan, isDemo, openBillingPortal, record],
   );
@@ -270,6 +330,7 @@ export function useSubscription() {
     usagePercent,
     isLoading,
     isDemo,
+    transactions,
     activateDemoPlan,
     subscriptionStatus: record?.status ?? "inactive",
     currentPeriodEnd: record?.current_period_end ?? null,

@@ -65,6 +65,7 @@ function SettingsPage() {
     currentPeriodEnd,
     hasBillingCustomer,
     openBillingPortal,
+    transactions,
   } = useSubscription();
   const [upgradeOpen, setUpgradeOpen] = useState(false);
 
@@ -343,6 +344,60 @@ function SettingsPage() {
               })}
             </div>
           </div>
+
+          {transactions.length > 0 && (
+            <Card className="p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-base font-semibold text-foreground">
+                    Transaction History (Sandbox)
+                  </h4>
+                  <p className="text-xs text-muted-foreground">
+                    Recent simulated subscription payments in this workspace.
+                  </p>
+                </div>
+                <Badge variant="outline" className="text-[11px]">
+                  {transactions.length} record(s)
+                </Badge>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b text-left text-muted-foreground">
+                      <th className="py-2 pr-3 font-medium">Transaction ID</th>
+                      <th className="py-2 pr-3 font-medium">Plan</th>
+                      <th className="py-2 pr-3 font-medium">Payment Method</th>
+                      <th className="py-2 pr-3 font-medium">Amount</th>
+                      <th className="py-2 pr-3 font-medium">Date</th>
+                      <th className="py-2 font-medium text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {transactions.map((tx) => (
+                      <tr key={tx.id} className="border-b last:border-0">
+                        <td className="py-2.5 pr-3 font-mono font-medium">{tx.id}</td>
+                        <td className="py-2.5 pr-3">
+                          {tx.planName} ({tx.billingCycle})
+                        </td>
+                        <td className="py-2.5 pr-3 text-muted-foreground">{tx.paymentMethod}</td>
+                        <td className="py-2.5 pr-3 font-medium">
+                          ₹{tx.amountInr.toLocaleString("en-IN")}
+                        </td>
+                        <td className="py-2.5 pr-3 text-muted-foreground">
+                          {new Date(tx.createdAt).toLocaleDateString()}
+                        </td>
+                        <td className="py-2.5 text-right">
+                          <Badge className="bg-emerald-600 text-white hover:bg-emerald-600 text-[10px]">
+                            Succeeded
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
         </TabsContent>
 
         {/* Profile Tab */}

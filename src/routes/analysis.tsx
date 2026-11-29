@@ -502,46 +502,71 @@ function AnalysisPage() {
 
             <Card className="p-5 min-w-0 overflow-hidden">
               <Tabs value={tab} onValueChange={setTab} className="min-w-0">
-                <div className="overflow-x-auto pb-1">
-                  <TabsList className="grid h-auto min-w-[630px] sm:min-w-0 w-full grid-cols-9">
-                    <TabsTrigger value="highlights" className="flex-col gap-1 py-2 text-[11px]">
-                      <Highlighter className="h-4 w-4" />
-                      Highlights
-                    </TabsTrigger>
-                    <TabsTrigger value="evidence" className="flex-col gap-1 py-2 text-[11px]">
-                      <Quote className="h-4 w-4" />
-                      Evidence
-                    </TabsTrigger>
-                    <TabsTrigger value="issues" className="flex-col gap-1 py-2 text-[11px]">
-                      <ListChecks className="h-4 w-4" />
-                      Issues
-                    </TabsTrigger>
-                    <TabsTrigger value="plagiarism" className="flex-col gap-1 py-2 text-[11px]">
-                      <FileText className="h-4 w-4" />
-                      Text similarity
-                    </TabsTrigger>
-                    <TabsTrigger value="ai" className="flex-col gap-1 py-2 text-[11px]">
-                      <Sparkles className="h-4 w-4" />
-                      Writing patterns
-                    </TabsTrigger>
-                    <TabsTrigger value="grammar" className="flex-col gap-1 py-2 text-[11px]">
-                      <Check className="h-4 w-4" />
-                      Grammar
-                    </TabsTrigger>
-                    <TabsTrigger value="citation" className="flex-col gap-1 py-2 text-[11px]">
-                      <BookOpen className="h-4 w-4" />
-                      Citation
-                    </TabsTrigger>
-                    <TabsTrigger value="recs" className="flex-col gap-1 py-2 text-[11px]">
-                      <Lightbulb className="h-4 w-4" />
-                      Review notes
-                    </TabsTrigger>
-                    <TabsTrigger value="improve" className="flex-col gap-1 py-2 text-[11px]">
-                      <Wand2 className="h-4 w-4" />
-                      Improve Paper
-                    </TabsTrigger>
-                  </TabsList>
-                </div>
+                <TabsList className="flex flex-wrap h-auto w-full justify-start gap-1.5 bg-muted/60 p-1.5 rounded-lg">
+                  <TabsTrigger
+                    value="highlights"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs whitespace-nowrap"
+                  >
+                    <Highlighter className="h-3.5 w-3.5" />
+                    Highlights
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="evidence"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs whitespace-nowrap"
+                  >
+                    <Quote className="h-3.5 w-3.5" />
+                    Evidence
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="issues"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs whitespace-nowrap"
+                  >
+                    <ListChecks className="h-3.5 w-3.5" />
+                    Issues
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="plagiarism"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs whitespace-nowrap"
+                  >
+                    <FileText className="h-3.5 w-3.5" />
+                    Text similarity
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="ai"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs whitespace-nowrap"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Writing patterns
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="grammar"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs whitespace-nowrap"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    Grammar
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="citation"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs whitespace-nowrap"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    Citation
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="recs"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs whitespace-nowrap"
+                  >
+                    <Lightbulb className="h-3.5 w-3.5" />
+                    Review notes
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="improve"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs whitespace-nowrap"
+                  >
+                    <Wand2 className="h-3.5 w-3.5" />
+                    Improve Paper
+                  </TabsTrigger>
+                </TabsList>
 
                 <TabsContent value="highlights" className="mt-5 space-y-4">
                   <p className="text-xs text-muted-foreground">
