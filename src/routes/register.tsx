@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ShieldAlert, Sparkles, ExternalLink } from "lucide-react";
+import { ShieldAlert } from "lucide-react";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -97,25 +97,6 @@ function RegisterPage() {
       toast.error(msg);
     } finally {
       setGoogleLoading(false);
-    }
-  };
-
-  const handleDemoLogin = async () => {
-    try {
-      const { error } = await supabase.auth.signInWithPassword({
-        email: "demo@plagishield.ai",
-        password: "DemoPassword123!",
-      });
-
-      if (error) {
-        toast.error(`Demo sign-in failed: ${error.message}`);
-        return;
-      }
-
-      toast.success("Signed in with Demo Account");
-      navigate({ to: "/dashboard" });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Demo sign-in failed");
     }
   };
 
@@ -283,71 +264,34 @@ function RegisterPage() {
             <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-amber-500/10 text-amber-400">
               <ShieldAlert className="h-5 w-5" />
             </div>
-            <DialogTitle className="text-center text-lg">
-              Google OAuth Setup in Supabase
-            </DialogTitle>
+            <DialogTitle className="text-center text-lg">Google sign-in needs setup</DialogTitle>
             <DialogDescription className="text-center text-xs text-muted-foreground">
-              Google provider is not yet activated on this Supabase project (
-              <code className="text-primary font-mono">efqiekytujylkcnlxnod</code>).
+              Google OAuth is unavailable or has not been enabled in the Supabase project used by this deployment.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3 text-xs text-muted-foreground">
             <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-2">
-              <p className="font-semibold text-foreground text-xs">To enable Google OAuth:</p>
+              <p className="font-semibold text-foreground">Supabase configuration</p>
               <ol className="list-decimal list-inside space-y-1.5">
-                <li>
-                  Open your <strong className="text-foreground">Supabase Dashboard</strong> →{" "}
-                  <strong>Authentication</strong> → <strong>Providers</strong>.
-                </li>
-                <li>
-                  Find <strong className="text-foreground">Google</strong> and toggle it{" "}
-                  <span className="text-emerald-400 font-semibold">Enabled</span>.
-                </li>
-                <li>
-                  Paste your Google Cloud <strong className="text-foreground">Client ID</strong> and{" "}
-                  <strong className="text-foreground">Client Secret</strong>.
-                </li>
-                <li>
-                  Add redirect callback URL:
-                  <div className="mt-1 rounded bg-background p-1.5 font-mono text-[11px] text-foreground select-all break-all">
-                    https://efqiekytujylkcnlxnod.supabase.co/auth/v1/callback
-                  </div>
-                </li>
+                <li>Open the Supabase project connected to this application.</li>
+                <li>Go to Authentication → Providers → Google and enable the provider.</li>
+                <li>Add your Google OAuth Client ID and Client Secret.</li>
+                <li>Copy the Supabase Auth callback URL shown in that provider's settings into Google Cloud's authorized redirect URIs. Do not substitute the app callback here.</li>
+                <li>In Authentication → URL Configuration, set the Site URL to <code>https://plagishieldai.vercel.app</code> and allow <code>https://plagishieldai.vercel.app/auth/callback</code>.</li>
               </ol>
             </div>
-
+            <p>
+              Email registration remains available. The Google provider's Supabase callback and PlagiShield's application callback are different URLs and both must be configured in their respective dashboards.
+            </p>
             <div className="flex flex-col gap-2 pt-2">
-              <Button
-                variant="default"
-                className="w-full text-xs"
-                onClick={() => {
-                  setOauthHelpOpen(false);
-                  handleDemoLogin();
-                }}
-              >
-                <Sparkles className="mr-1.5 h-3.5 w-3.5" />
-                Sign in with 1-Click Demo Account Instead
-              </Button>
-
               <Button variant="outline" className="w-full text-xs" asChild>
-                <a
-                  href="https://supabase.com/dashboard/project/efqiekytujylkcnlxnod/auth/providers"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center justify-center gap-1.5"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  Open Supabase Providers Settings
+                <a href="https://supabase.com/dashboard" target="_blank" rel="noopener noreferrer">
+                  Open Supabase Dashboard
                 </a>
               </Button>
-
-              <Button
-                variant="ghost"
-                className="w-full text-xs text-muted-foreground"
-                onClick={() => setOauthHelpOpen(false)}
-              >
-                Close & Use Email Registration
+              <Button variant="ghost" className="w-full text-xs text-muted-foreground" onClick={() => setOauthHelpOpen(false)}>
+                Close & use email registration
               </Button>
             </div>
           </div>
