@@ -438,3 +438,96 @@ Return ONLY valid JSON:
     };
   }
 }
+
+/* --------------------------------- 6. Live Internet & Scopus/Conference Search */
+
+export interface GroundedWebSource {
+  title: string;
+  url: string;
+  text: string;
+  provider: string;
+}
+
+/**
+ * Uses Gemini's built-in Google Search grounding (`tools: [{ google_search: {} }]`)
+ * to search the live internet — including Scopus-indexed journals, conferences,
+ * IEEE/Springer/Elsevier/ACM/arXiv/open-access paper domains — for matching content.
+ */
+export async function searchWebSourcesWithGemini(
+  query: string,
+  opts: GeminiCallOptions = {},
+): Promise<GroundedWebSource[]> {
+  let apiKey: string;
+  try {
+    apiKey = resolveGeminiApiKey(opts.apiKey);
+  } catch {
+    return [];
+  }
+
+  const model = (opts.model?.trim() || DEFAULT_GEMINI_MODEL).replace(/^models\//, "");
+  const url = `${GEMINI_BASE_URL}/${encodeURIComponent(model)}:generateContent`;
+
+  const prompt = `Search academic journals (including Scopus, ScienceDirect, IEEE Xplore, Springer, ACM, Wiley), conference proceedings, and open-access paper repositories for published works closely matching this research excerpt or topic.
+Provide verbatim or close technical summaries of the top matching papers you find.
+
+Query / Excerpt:
+"${query.slice(0, 600)}"`;
+
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-goog-api-key": apiKey,
+      },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        tools: [{ google_search: {} }],
+        generationConfig: {
+          temperature: 0.1,
+          maxOutputTokens: 1200,
+        },
+      }),
+      signal: AbortSignal.timeout(12000),
+    });
+
+    if (!response.ok) return [];
+
+    const data = (await response.json()) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string }> };
+        groundingMetadata?: {
+          groundingChunks?: Array<{
+            web?: { uri?: string; title?: string };
+          }>;
+        };
+      }>;
+    };
+
+    const candidate = data.candidates?.[0];
+    const summaryText =
+      candidate?.content?.parts?.map((p) => p.text ?? "").join(" ").trim() ?? "";
+    const chunks = candidate?.groundingMetadata?.groundingChunks ?? [];
+
+    const results: GroundedWebSource[] = [];
+    const seenUrls = new Set<string>();
+
+    for (const chunk of chunks) {
+      const uri = chunk.web?.uri?.trim();
+      const title = chunk.web?.title?.trim();
+      if (!uri || !title || seenUrls.has(uri)) continue;
+      seenUrls.add(uri);
+      results.push({
+        title,
+        url: uri,
+        text: `${title}. ${summaryText}`.slice(0, 4000),
+        provider: "Gemini Live Web & Academic Search",
+      });
+      if (results.length >= 5) break;
+    }
+
+    return results;
+  } catch {
+    return [];
+  }
+}

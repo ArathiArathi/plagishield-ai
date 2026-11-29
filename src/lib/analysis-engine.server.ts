@@ -126,6 +126,10 @@ export type AnalysisResults = {
   };
   composition: CompositionSlice[];
   issues: IssueItem[];
+  ai_summary?: {
+    executiveSummary: string;
+    keyRecommendations: string[];
+  };
 };
 
 /* ------------------------------------------------------------ text utils */
@@ -508,6 +512,21 @@ async function europePmcCandidates(phrase: string, fetchFullText = false): Promi
   }).then((items) => items.filter(Boolean) as Candidate[]);
 }
 
+function classifyAcademicVenue(venue?: string, publisher?: string, docType?: string): string {
+  const combined = `${venue ?? ""} ${publisher ?? ""} ${docType ?? ""}`.toLowerCase();
+  if (/conference|proceedings|symposium|workshop|icml|neurips|cvpr|icse|infocom|globecom/.test(combined)) {
+    return "Conference Proceedings";
+  }
+  if (/elsevier|sciencedirect/.test(combined)) return "Scopus / Elsevier Journal";
+  if (/ieee/.test(combined)) return "IEEE Xplore (Journal / Conference)";
+  if (/springer/.test(combined)) return "Springer Nature / LNCS";
+  if (/acm|association for computing/.test(combined)) return "ACM Digital Library";
+  if (/wiley|taylor & francis|sage|mdpi|nature|oxford|cambridge/.test(combined)) {
+    return "Peer-Reviewed Scopus-Indexed Journal";
+  }
+  return "Academic Journal / Conference Proceedings";
+}
+
 async function crossrefCandidates(phrase: string): Promise<Candidate[]> {
   const words = phrase.match(/[A-Za-z0-9]+/g) ?? [];
   const keywords = words
@@ -516,24 +535,189 @@ async function crossrefCandidates(phrase: string): Promise<Candidate[]> {
     .join(" ");
   if (!keywords) return [];
   const data = await getJson(
-    `https://api.crossref.org/works?rows=2&select=title,DOI,abstract,container-title&query=${encodeURIComponent(keywords)}&mailto=integrity@plagishield.app`,
+    `https://api.crossref.org/works?rows=3&select=title,DOI,abstract,container-title,publisher,type&query=${encodeURIComponent(keywords)}&mailto=integrity@plagishield.app`,
     7000,
   );
   const items: any[] = data?.message?.items ?? [];
   return items
     .map((it) => {
       const title = it.title?.[0] ?? "Scholarly Publication";
-      const venue = it["container-title"]?.[0] ? ` (${it["container-title"][0]})` : "";
+      const container = it["container-title"]?.[0];
+      const venue = container ? ` (${container})` : "";
       const abstract = (it.abstract ?? "").replace(/<[^>]+>/g, "").trim();
+      const kind = classifyAcademicVenue(container, it.publisher, it.type);
       return {
         title: `${title}${venue}`,
         url: it.DOI ? `https://doi.org/${it.DOI}` : undefined,
         text: [title, abstract].filter(Boolean).join(". "),
-        kind: "Academic Journal / Conference Proceedings",
-        provider: "Crossref Scholarly Index",
+        kind,
+        provider: `Crossref (${kind})`,
       };
     })
     .filter((c) => c.text.length > 40);
+}
+
+/** arXiv preprints & CS/Engineering/Physics/AI conference papers. */
+async function arxivCandidates(phrase: string): Promise<Candidate[]> {
+  const words = phrase.match(/[A-Za-z0-9]+/g) ?? [];
+  const keywords = words
+    .filter((w) => w.length > 3)
+    .slice(0, 6)
+    .join(" AND ");
+  if (!keywords) return [];
+  try {
+    const res = await fetch(
+      `https://export.arxiv.org/api/query?search_query=all:${encodeURIComponent(keywords)}&start=0&max_results=3`,
+      { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(7000) },
+    );
+    if (!res.ok) return [];
+    const xml = await res.text();
+    const entries = xml.match(/<entry>[\s\S]*?<\/entry>/g) ?? [];
+    return entries
+      .map((entry) => {
+        const title = (entry.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? "")
+          .replace(/\s+/g, " ")
+          .trim();
+        const summary = (entry.match(/<summary>([\s\S]*?)<\/summary>/)?.[1] ?? "")
+          .replace(/\s+/g, " ")
+          .trim();
+        const id = (entry.match(/<id>([\s\S]*?)<\/id>/)?.[1] ?? "").trim();
+        if (!title || summary.length < 40) return null;
+        return {
+          title,
+          url: id || undefined,
+          text: `${title}. ${summary}`,
+          kind: "arXiv Open-Access Preprint / Conference",
+          provider: "arXiv Repository",
+        };
+      })
+      .filter(Boolean) as Candidate[];
+  } catch {
+    return [];
+  }
+}
+
+/** DBLP Computer Science & Engineering index (IEEE, ACM, Springer LNCS, Scopus conferences). */
+async function dblpCandidates(phrase: string): Promise<Candidate[]> {
+  const words = phrase.match(/[A-Za-z0-9]+/g) ?? [];
+  const keywords = words
+    .filter((w) => w.length > 3)
+    .slice(0, 6)
+    .join(" ");
+  if (!keywords) return [];
+  const data = await getJson(
+    `https://dblp.org/search/publ/api?q=${encodeURIComponent(keywords)}&format=json&h=4`,
+    6500,
+  );
+  const hits: any[] = data?.result?.hits?.hit ?? [];
+  return hits
+    .map((h) => {
+      const info = h?.info;
+      if (!info?.title) return null;
+      const venue = info.venue ? ` (${info.venue})` : "";
+      const kind = classifyAcademicVenue(info.venue, undefined, info.type);
+      return {
+        title: `${info.title}${venue}`,
+        url: info.ee || info.url,
+        text: `${info.title}. ${info.venue ?? ""} ${info.year ?? ""}`.trim(),
+        kind,
+        provider: "DBLP Conferences & Journals",
+      };
+    })
+    .filter(Boolean) as Candidate[];
+}
+
+/** DOAJ Directory of Open Access Journals. */
+async function doajCandidates(phrase: string): Promise<Candidate[]> {
+  const words = phrase.match(/[A-Za-z0-9]+/g) ?? [];
+  const keywords = words
+    .filter((w) => w.length > 3)
+    .slice(0, 6)
+    .join(" ");
+  if (!keywords) return [];
+  const data = await getJson(
+    `https://doaj.org/api/search/articles/${encodeURIComponent(keywords)}?pageSize=3`,
+    6500,
+  );
+  const results: any[] = data?.results ?? [];
+  return results
+    .map((r) => {
+      const bib = r?.bibjson;
+      if (!bib?.title) return null;
+      const abstract = (bib.abstract ?? "").trim();
+      const link = bib.link?.find((l: any) => l?.url)?.url;
+      if (!abstract || abstract.length < 40) return null;
+      return {
+        title: bib.journal?.title ? `${bib.title} (${bib.journal.title})` : bib.title,
+        url: link,
+        text: `${bib.title}. ${abstract}`,
+        kind: "DOAJ Open-Access Journal",
+        provider: "DOAJ Open Access Index",
+      };
+    })
+    .filter(Boolean) as Candidate[];
+}
+
+/** Optional Elsevier Scopus API lookup when SCOPUS_API_KEY is configured in .env. */
+async function scopusCandidates(phrase: string): Promise<Candidate[]> {
+  const scopusKey = process.env["SCOPUS_API_KEY"]?.trim();
+  if (!scopusKey) return [];
+  const words = phrase.match(/[A-Za-z0-9]+/g) ?? [];
+  const keywords = words
+    .filter((w) => w.length > 3)
+    .slice(0, 6)
+    .join(" ");
+  if (!keywords) return [];
+  try {
+    const res = await fetch(
+      `https://api.elsevier.com/content/search/scopus?query=${encodeURIComponent(`TITLE-ABS-KEY(${keywords})`)}&count=3`,
+      {
+        headers: {
+          "X-ELS-APIKey": scopusKey,
+          Accept: "application/json",
+        },
+        signal: AbortSignal.timeout(7000),
+      },
+    );
+    if (!res.ok) return [];
+    const data: any = await res.json();
+    const entries: any[] = data?.["search-results"]?.entry ?? [];
+    return entries
+      .map((e) => {
+        const title = e?.["dc:title"];
+        if (!title) return null;
+        const venue = e?.["prism:publicationName"];
+        const doi = e?.["prism:doi"];
+        const desc = e?.["dc:description"] ?? "";
+        return {
+          title: venue ? `${title} (${venue})` : title,
+          url: doi ? `https://doi.org/${doi}` : e?.["prism:url"],
+          text: [title, desc].filter(Boolean).join(". "),
+          kind: "Scopus Indexed Journal / Conference",
+          provider: "Elsevier Scopus API",
+        };
+      })
+      .filter(Boolean) as Candidate[];
+  } catch {
+    return [];
+  }
+}
+
+/** Gemini Google Search Grounding for live internet, Scopus, conference, and open-access paper domains. */
+async function geminiSearchCandidates(query: string): Promise<Candidate[]> {
+  try {
+    const { searchWebSourcesWithGemini } = await import("@/lib/gemini.server");
+    const hits = await searchWebSourcesWithGemini(query);
+    return hits.map((h) => ({
+      title: h.title,
+      url: h.url,
+      text: h.text,
+      kind: classifyAcademicVenue(h.title, h.url),
+      provider: h.provider,
+    }));
+  } catch {
+    return [];
+  }
 }
 
 async function detectPlagiarism(
@@ -618,25 +802,62 @@ async function detectPlagiarism(
 
   const cache: SourceCache = new Map();
   let queried = 0;
-  const [docWiki, docAlex, docCross, docSemantic, docEuropePmc] = await Promise.all([
+  const [
+    docWiki,
+    docAlex,
+    docCross,
+    docSemantic,
+    docEuropePmc,
+    docArxiv,
+    docDblp,
+    docDoaj,
+    docScopus,
+    docGeminiWeb,
+  ] = await Promise.all([
     wikipediaCandidates(docKeywords, cache),
     openAlexCandidates(docKeywords, true),
     crossrefCandidates(docKeywords),
     semanticScholarCandidates(docKeywords, true),
     europePmcCandidates(docKeywords, true),
+    arxivCandidates(docKeywords),
+    dblpCandidates(docKeywords),
+    doajCandidates(docKeywords),
+    scopusCandidates(docKeywords),
+    geminiSearchCandidates(`${docKeywords} ${text.slice(0, 260)}`),
   ]);
-  const docPool = [...docWiki, ...docAlex, ...docCross, ...docSemantic, ...docEuropePmc];
+  const docPool = [
+    ...docWiki,
+    ...docAlex,
+    ...docCross,
+    ...docSemantic,
+    ...docEuropePmc,
+    ...docArxiv,
+    ...docDblp,
+    ...docDoaj,
+    ...docScopus,
+    ...docGeminiWeb,
+  ];
   queried += docPool.length;
 
   await mapLimit(candidates, 4, async (sentence) => {
-    const [wiki, alex, cross, europePmc] = await Promise.all([
+    const [wiki, alex, cross, europePmc, arxiv, dblp, doaj] = await Promise.all([
       wikipediaCandidates(sentence.text, cache),
       openAlexCandidates(sentence.text),
       crossrefCandidates(sentence.text),
       europePmcCandidates(sentence.text),
+      arxivCandidates(sentence.text),
+      dblpCandidates(sentence.text),
+      doajCandidates(sentence.text),
     ]);
-    docPool.push(...wiki, ...alex, ...cross, ...europePmc);
-    queried += wiki.length + alex.length + cross.length + europePmc.length;
+    docPool.push(...wiki, ...alex, ...cross, ...europePmc, ...arxiv, ...dblp, ...doaj);
+    queried +=
+      wiki.length +
+      alex.length +
+      cross.length +
+      europePmc.length +
+      arxiv.length +
+      dblp.length +
+      doaj.length;
   });
 
   const poolMap = new Map<string, Candidate>();
@@ -977,31 +1198,25 @@ function aiHighlights(
   );
 }
 
-const AI_MODEL = "google/gemini-2.5-flash";
+const AI_MODEL = "gemini-flash-latest";
 
-async function callGateway(body: unknown, timeoutMs = 35000): Promise<any | null> {
-  const apiKey =
-    process.env["LOVABLE_API_KEY"] ||
-    process.env["GEMINI_API_KEY"] ||
-    process.env["OPENAI_API_KEY"];
-  if (!apiKey) return null;
+async function callGateway(body: {
+  messages?: Array<{ role: string; content: string }>;
+}): Promise<any | null> {
   try {
-    const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Lovable-API-Key": apiKey,
-        "Content-Type": "application/json",
-        "X-Lovable-AIG-SDK": "fetch",
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
+    const { callGemini, hasServerGeminiKey } = await import("@/lib/gemini.server");
+    if (!hasServerGeminiKey()) return null;
+
+    const combinedPrompt = (body.messages ?? [])
+      .map((m) => `${m.role.toUpperCase()}:\n${m.content}`)
+      .join("\n\n");
+
+    const rawContent = await callGemini(combinedPrompt, {
+      model: AI_MODEL,
+      temperature: 0.2,
+      responseMimeType: "application/json",
     });
-    if (!res.ok) {
-      console.error("[engine] AI gateway error", res.status, (await res.text()).slice(0, 300));
-      return null;
-    }
-    const json: any = await res.json();
-    const rawContent = json.choices?.[0]?.message?.content ?? "{}";
+
     const cleanContent = rawContent
       .replace(/^```json\s*/i, "")
       .replace(/^```\s*/i, "")
@@ -1009,7 +1224,7 @@ async function callGateway(body: unknown, timeoutMs = 35000): Promise<any | null
       .trim();
     return JSON.parse(cleanContent);
   } catch (e) {
-    console.error("[engine] AI gateway call failed", e);
+    console.error("[engine] Gemini AI call failed", e);
     return null;
   }
 }
@@ -1571,6 +1786,24 @@ export async function analyzeDocument(
     issues.push({ category: "Citation", severity: "medium", title: "Citation issue", detail: c });
   }
 
+  let ai_summary: { executiveSummary: string; keyRecommendations: string[] } | undefined;
+  try {
+    const { generateReportSummary, hasServerGeminiKey } = await import("@/lib/gemini.server");
+    if (hasServerGeminiKey()) {
+      ai_summary = await generateReportSummary({
+        documentName: meta.title || "Submitted Document",
+        similarity: plag.score,
+        aiScore,
+        grammarScore: grammar.score,
+        citationScore: citations.score,
+        matchesCount: plag.matches.length,
+        textExcerpt: text.slice(0, 3500),
+      });
+    }
+  } catch {
+    // Non-fatal: report still generates with full metrics & charts
+  }
+
   return {
     meta: {
       engine_version: ENGINE_VERSION,
@@ -1605,5 +1838,6 @@ export async function analyzeDocument(
     citations,
     composition,
     issues,
+    ...(ai_summary ? { ai_summary } : {}),
   };
 }
