@@ -1644,7 +1644,8 @@ async function verifyCitations(text: string) {
 
   const verified = references.filter((reference) => reference.verified).length;
   const unavailable = references.filter((reference) => reference.verification_status === "unavailable").length;
-  const status = unavailable === references.length ? "unavailable" : unavailable > 0 ? "partial" : "complete";
+  const status: "complete" | "partial" | "unavailable" =
+    unavailable === references.length ? "unavailable" : unavailable > 0 ? "partial" : "complete";
   const score =
     status !== "complete"
       ? null
